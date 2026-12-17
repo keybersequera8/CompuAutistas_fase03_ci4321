@@ -417,11 +417,6 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
   // Extrae el delta de tiempo en segundos para los cálculos cinemáticos
   const dt = t.delta;
 
-  // Volvemos a activar los objetivos
-  for (const objetivo of objetivos) {
-    objetivo.activo = true;
-  }
-
   escena.tanque.actualizarMovimiento(entradaUsuario, dt);
   // Resuelve colisiones del tanque contra obstáculos sólidos antes de actualizar matrices
   escena.tanque.resolverColisiones(obstaculosColisionables);
