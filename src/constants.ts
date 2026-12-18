@@ -203,7 +203,7 @@ export const OFFSET_OJO_TERCERA_PERSONA: readonly [number, number, number] = [0,
 export const OFFSET_MIRA_TERCERA_PERSONA: readonly [number, number, number] = [0, 1.5, -5];
 
 // Altura fija de la cámara cenital para encuadrar el suelo dentro del rango visible
-export const ALTURA_CAMARA_CENITAL: number = 40;
+export const ALTURA_CAMARA_CENITAL: number = 34;
 
 // Vector vertical fijo hacia el norte, ortogonal a la vista cenital hacia abajo
 export const VECTOR_UP_CAMARA_CENITAL: readonly [number, number, number] = [0, 0, -1];

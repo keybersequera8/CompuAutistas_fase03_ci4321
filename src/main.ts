@@ -146,6 +146,8 @@ const musica = new Audio('/musica/hubert.mp3');
 musica.loop = false;
 const respiracion = new Audio('/musica/respiracion.mp3');
 respiracion.loop = false;
+const musicaCenital = new Audio('/musica/joker.mp3');
+musicaCenital.loop = true;
 
 // Ponemos musica segun la camara
 function actualizarMusica(): void {
@@ -164,6 +166,14 @@ function actualizarMusica(): void {
   } else {
     respiracion.pause();
     respiracion.currentTime = 0;
+  }
+  if (camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+    if (musicaCenital.paused) {
+      musicaCenital.play().catch(() => {});
+    }
+  } else {
+    musicaCenital.pause();
+    musicaCenital.currentTime = 0;
   }
 }
 
@@ -252,6 +262,10 @@ function cambiarFlecha(e: KeyboardEvent, valor: boolean): void {
 
 function setupInput(): void {
   window.addEventListener('keydown', (e) => {
+    if (camara.manejarGiro(e.code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
     cambiarTeclaMovimiento(e, true);
     cambiarFlecha(e, true);
     // Vemos si se presiono R
@@ -432,7 +446,7 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
   // Actualiza matrices del grafo en CPU antes de consultar la punta del cañón
   escena.raizEscena.actualizarMatricesMundo();
   // Calcula la nueva matriz de vista en CPU con el tanque actualizado
-  camara.actualizar(escena.tanque);
+  camara.actualizar(escena.tanque, dt);
   const matrizPunta = escena.tanque.nodoPuntaCañon.matrizMundo;
 
   // Ejecuta el disparo pendiente con la matriz de mundo exacta de este cuadro
@@ -539,11 +553,55 @@ function run(canvas: HTMLCanvasElement): void {
   const verticesCañon = createVertexBuffer(gl, CAÑON_VERTICES);
   const indicesCañon = createIndexBuffer(gl, CAÑON_INDICES);
   const vaoCañon = createVAO(gl, verticesCañon, indicesCañon);
-  // Genera la geometría de la esfera para el proyectil y crea su VAO
-  const mallaProyectil = generarEsfera(RADIO_PROYECTIL);
-  const verticesProyectil = createVertexBuffer(gl, mallaProyectil.vertices);
-  const indicesProyectil = createIndexBuffer(gl, mallaProyectil.indices);
-  const vaoProyectil = createVAO(gl, verticesProyectil, indicesProyectil);
+  // Armamos la esfera del proyectil con sus UV
+  const divisionesBola = 32;
+  const mallaProyectil = generarEsfera(RADIO_PROYECTIL, divisionesBola, divisionesBola);
+  const datosBola: number[] = [];
+
+  for (let lat = 0; lat <= divisionesBola; lat++) {
+    for (let lon = 0; lon <= divisionesBola; lon++) {
+      const i = (lat * (divisionesBola + 1) + lon) * 6;
+
+      const cuarto = divisionesBola / 4;
+      const columna = Math.max(cuarto, Math.min(lon, 3 * cuarto));
+      const j = (lat * (divisionesBola + 1) + columna) * 6;
+
+      const x = mallaProyectil.vertices[j + 3];
+      const y = mallaProyectil.vertices[j + 4];
+      const u = (1725 - 765 * x) / 3300;
+      const v = 1 - (1085 - 765 * y) / 2550;
+
+      datosBola.push(...mallaProyectil.vertices.slice(i, i + 6), u, v);
+    }
+  }
+
+  // Dejamos los triangulos orientados hacia afuera
+  for (let i = 0; i < mallaProyectil.indices.length; i += 3) {
+    const aux = mallaProyectil.indices[i + 1];
+    mallaProyectil.indices[i + 1] = mallaProyectil.indices[i + 2];
+    mallaProyectil.indices[i + 2] = aux;
+  }
+
+  const vaoProyectil = gl.createVertexArray()!;
+  gl.bindVertexArray(vaoProyectil);
+
+  createVertexBuffer(gl, new Float32Array(datosBola));
+  gl.enableVertexAttribArray(ATTRIB.POSITION);
+  gl.vertexAttribPointer(ATTRIB.POSITION, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(ATTRIB.NORMAL);
+  gl.vertexAttribPointer(ATTRIB.NORMAL, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(ATTRIB.UV);
+  gl.vertexAttribPointer(ATTRIB.UV, 2, gl.FLOAT, false, 32, 24);
+
+  createIndexBuffer(gl, mallaProyectil.indices);
+  gl.bindVertexArray(null);
+
+  // Cargamos la cara del proyectil
+  const texturaProyectil = cargarTexturaDesdeURL(gl, '/texturas/cara_proyectil.jpg', {
+    ancho: 1,
+    alto: 1,
+    pixeles: new Uint8Array([210, 182, 235, 255])
+  }, 'linear');
   // Genera la malla esférica de los tres objetivos y crea su VAO
   const mallaObjetivo = generarEsfera(RADIO_OBJETIVO);
   const verticesObjetivo = createVertexBuffer(gl, mallaObjetivo.vertices);
@@ -655,6 +713,7 @@ escena.raizEscena.agregarHijo(cajas);
   const hombresObjetivos = arbol.crearHombresObjetivo(
     gl, objetivos.map(o => o.posicion[1]), RADIO_OBJETIVO
   );
+  const obstaculosObjetivos: ObstaculoColisionable[] = [];
 
   for (let i = 0; i < objetivos.length; i++) {
     const [x, , z] = objetivos[i].posicion;
@@ -663,6 +722,17 @@ escena.raizEscena.agregarHijo(cajas);
     escena.nodosObjetivos[i].agregarHijo(h.hombre);
 
     cajas.agregarBaseObjetivo(x, z + h.zCaja, h.alto);
+    const ancho = Math.min(1.7, 0.8 + h.alto * 0.25);
+    const obstaculo: ObstaculoColisionable = {
+      id: 'baseObjetivo' + i,
+      caja: crearCajaDesdePosicionYEscala(
+        [x, h.alto / 2, z + h.zCaja],
+        [ancho, h.alto, ancho]
+      ),
+      solido: false
+    };
+    obstaculosObjetivos.push(obstaculo);
+    obstaculosColisionables.push(obstaculo);
   }
 
 // Agregamos las 2 cajas de abajo como obstaculos
@@ -751,6 +821,9 @@ for (let i = 0; i < 2; i++) {
     cadaver.visible = cenital;
     bolasPiso.visible = !cenital;
     cajas.actualizar(cenital);
+    for (const obstaculo of obstaculosObjetivos) {
+      obstaculo.solido = cenital;
+    }
     // Cambiamos la apariencia de los objetivos segun la camara
     for (let i = 0; i < carasObjetivos.length; i++) {
       escena.nodosObjetivos[i].geometria = null;
@@ -772,7 +845,23 @@ for (let i = 0; i < 2; i++) {
         [x, 1.35, z], [2.2, 2.7, 1.4]
       );
     }
+    const bola = escena.nodoProyectil;
+    const estabaCargada = proyectil.estado === 'disponible';
+
     update(tiempo, escena, hud);
+
+    bola.textura = cenital ? null : texturaProyectil;
+    bola.establecerColor(cenital ? COLOR_PROYECTIL : [1, 1, 1, 1]);
+
+    if (estabaCargada || proyectil.estado === 'disponible') {
+      const tanque = escena.tanque;
+      bola.establecerRotacion(
+        tanque.anguloCañon,
+        tanque.anguloBase + tanque.anguloTorreta,
+        0
+      );
+      bola.actualizarMatricesMundo();
+    }
     actualizarAspecto(
       camara.obtenerEstadoHUD().tipo === TipoCamara.TerceraPersona,
       cenital, indiceColor

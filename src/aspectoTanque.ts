@@ -464,8 +464,10 @@ function texturaPintada(
   pintar: (
     ctx: OffscreenCanvasRenderingContext2D,
     base: HTMLImageElement,
-    spray: HTMLImageElement
-  ) => void
+    spray: HTMLImageElement,
+    manchas?: HTMLImageElement
+  ) => void,
+  otraPintura?: string
 ) {
   const textura = cargarTexturaDesdeURL(gl, null, {
     ancho: 1,
@@ -496,8 +498,19 @@ function texturaPintada(
     subir();
 
     spray.onload = () => {
-      pintar(ctx, base, spray);
-      subir();
+      if (otraPintura) {
+        const manchas = new Image();
+
+        manchas.onload = () => {
+          pintar(ctx, base, spray, manchas);
+          subir();
+        };
+
+        manchas.src = otraPintura;
+      } else {
+        pintar(ctx, base, spray);
+        subir();
+      }
     };
 
     spray.src = pintura;
@@ -524,19 +537,72 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
     gl, '/texturas/ojo_real.png', fondo, 'linear'
   );
 
-  const guante = cargarTexturaDesdeURL(
-    gl, '/texturas/guante.jpg', fondo, 'linear'
-  );
+  const guante = texturaPintada(
+    gl, '/texturas/guante.jpg', '/texturas/sangre_caja.png',
+    (ctx, base, manchas) => {
+      const ancho = base.width;
+      const alto = base.height;
 
-  // Le ponemos sangre a la madera
-  const madera = texturaPintada(
-    gl, '/texturas/estaca.jpg', '/texturas/sangre_caja.png',
-    (ctx, base, sangre) => {
-      ctx.globalAlpha = 0.75;
+      // Envejecemos la tela
+      ctx.fillStyle = 'rgba(105, 92, 72, 0.22)';
+      ctx.fillRect(0, 0, ancho, alto);
+
+      // Agregamos unas manchas pequeñas
+      ctx.globalAlpha = 0.65;
 
       ctx.drawImage(
-        sangre, 0, base.height * 0.15,
-        base.width, base.height * 0.65
+        manchas,
+        ancho * 0.08, alto * 0.20,
+        ancho * 0.10, alto * 0.24
+      );
+
+      ctx.drawImage(
+        manchas,
+        ancho * 0.60, alto * 0.64,
+        ancho * 0.14, alto * 0.18
+      );
+
+      ctx.drawImage(
+        manchas,
+        ancho * 0.85, alto * 0.30,
+        ancho * 0.08, alto * 0.16
+      );
+
+      ctx.globalAlpha = 1;
+    }
+  );
+
+// Le ponemos sangre a la madera
+const madera = texturaPintada(
+  gl, '/texturas/estaca.jpg', '/texturas/sangre_caja.png',
+  (ctx, base, sangre) => {
+    ctx.globalAlpha = 0.82;
+
+    ctx.drawImage(
+      sangre, 0, 0,
+      base.width, base.height * 0.28
+    );
+
+    ctx.drawImage(
+      sangre, 0, base.height * 0.55,
+      base.width, base.height * 0.45
+    );
+
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(
+      sangre,
+      -base.width * 0.08, base.height * 0.28,
+      base.width * 1.16, base.height * 0.28
+    );
+  }
+);
+
+  const maderaBrazo = texturaPintada(
+    gl, '/texturas/estaca.jpg', '/texturas/sangre_caja.png',
+    (ctx, base, sangre) => {
+      ctx.drawImage(
+        sangre, 250, 170, 520, 680,
+        0, 0, base.width, base.height
       );
     }
   );
@@ -544,16 +610,42 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
   // Pintamos la piel del brazo
   const piel = texturaPintada(
     gl, '/texturas/piel.jpg', '/texturas/spray_negro.png',
-    (ctx, base, spray) => {
-      ctx.translate(base.width / 2, base.height / 2);
-      ctx.rotate(Math.PI / 2);
-      ctx.globalAlpha = 0.85;
+    (ctx, base, spray, manchas) => {
+      const ancho = base.width;
+      const alto = base.height;
 
-      ctx.drawImage(
-        spray, -base.height / 2, -base.width / 2,
-        base.height, base.width
-      );
-    }
+      // Aplicamos el spray alrededor del brazo
+      for (let i = 0; i <= 4; i++) {
+        ctx.save();
+        ctx.translate(ancho * i / 4, alto * 0.48);
+        ctx.rotate(Math.PI / 2);
+        ctx.globalAlpha = 0.92;
+
+        ctx.drawImage(
+          spray,
+          -alto * 0.42, -ancho * 0.34,
+          alto * 0.84, ancho * 0.68
+        );
+
+        ctx.restore();
+      }
+
+      // Agregamos las manchas en el extremo del brazo
+      if (manchas) {
+        ctx.globalAlpha = 0.92;
+
+        for (let i = 0; i <= 4; i++) {
+          ctx.drawImage(
+            manchas,
+            ancho * i / 4 - ancho * 0.17,
+            alto * 0.73,
+            ancho * 0.34, alto * 0.30
+          );
+        }
+      }
+
+      ctx.globalAlpha = 1;
+    }, '/texturas/sangre_caja.png'
   );
 
   // Armamos las estacas con una punta
@@ -600,6 +692,8 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
   function esferaUV(cx?: number, cy?: number) {
     const e = generarEsfera(1, 12, 16);
     const m: Malla = { vertices: [], indices: [] };
+    const cantidad = e.vertices.length / 6;
+    const esOjo = cx !== undefined && cy !== undefined;
 
     for (let i = 0; i < e.vertices.length; i += 6) {
       const v = Array.from(e.vertices.slice(i, i + 6));
@@ -608,25 +702,121 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
       let t = Math.floor(i / 6 / 17) / 12;
 
       if (cx !== undefined && cy !== undefined) {
-        u = (cx + 270 * v[0]) / 1024;
-        t = 1 - (cy + 270 * v[2]) / 1024;
+        u = (cx + 235 * v[0]) / 1024;
+        t = 1 - (cy - 235 * v[1]) / 1024;
       }
 
       m.vertices.push(...v, u, t);
     }
 
+    // En la parte de atras usamos solo el blanco del ojo
+    if (cx !== undefined && cy !== undefined) {
+      for (let i = 0; i < e.vertices.length; i += 6) {
+        const v = Array.from(e.vertices.slice(i, i + 6));
+
+        m.vertices.push(
+          ...v,
+          (cx + 25 * v[0]) / 1024,
+          1 - (cy - 200 - 25 * v[1]) / 1024
+        );
+      }
+    }
+
     for (let i = 0; i < e.indices.length; i += 3) {
-      m.indices.push(
-        e.indices[i],
-        e.indices[i + 2],
-        e.indices[i + 1]
-      );
+      const a = e.indices[i];
+      const b = e.indices[i + 1];
+      const c = e.indices[i + 2];
+
+      let inicio = 0;
+
+      if (esOjo && e.vertices[6 * a + 2] +
+        e.vertices[6 * b + 2] + e.vertices[6 * c + 2] > 0.00001) {
+        inicio = cantidad;
+      }
+
+      m.indices.push(a + inicio, c + inicio, b + inicio);
     }
 
     return crearGeometria(gl, m);
   }
 
   const esfera = esferaUV();
+
+  // Armamos el brazo con varios anillos
+  const mallaBrazo: Malla = { vertices: [], indices: [] };
+
+  const filasBrazo = [
+    [-0.50, 0.84],
+    [-0.32, 0.98],
+    [-0.05, 1],
+    [0.25, 0.82],
+    [0.50, 0.64]
+  ];
+
+  for (let j = 0; j < filasBrazo.length; j++) {
+    const [altura, radio] = filasBrazo[j];
+
+    for (let i = 0; i <= 12; i++) {
+      const a = i * 2 * Math.PI / 12;
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+
+      const variacion = j === 0 ? 0.22 : 0.12;
+      const r = radio * (1 + variacion * Math.sin(3 * a + j));
+
+      let y = altura;
+
+      if (j === 0) {
+        y += (i % 3) * 0.07;
+      }
+
+      mallaBrazo.vertices.push(
+        r * x, y, r * z,
+        x, 0, z,
+        i / 12, y + 0.5
+      );
+    }
+  }
+
+  for (let j = 0; j < filasBrazo.length - 1; j++) {
+    for (let i = 0; i < 12; i++) {
+      const a = j * 13 + i;
+      const b = a + 13;
+
+      mallaBrazo.indices.push(
+        a, a + 1, b,
+        b, a + 1, b + 1
+      );
+    }
+  }
+
+  // Cerramos los extremos
+  const abajo = mallaBrazo.vertices.length / 8;
+
+  mallaBrazo.vertices.push(
+    0, -0.45, 0,
+    0, -1, 0,
+    0.5, 0.02
+  );
+
+  const arriba = mallaBrazo.vertices.length / 8;
+
+  mallaBrazo.vertices.push(
+    0, 0.5, 0,
+    0, 1, 0,
+    0.5, 0.98
+  );
+
+  const ultima = (filasBrazo.length - 1) * 13;
+
+  for (let i = 0; i < 12; i++) {
+    mallaBrazo.indices.push(
+      abajo, i + 1, i,
+      arriba, ultima + i, ultima + i + 1
+    );
+  }
+
+  const geoBrazo = crearGeometria(gl, mallaBrazo);
 
   function parte(
     nombre: string,
@@ -670,27 +860,30 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
       [0.16, 0.16, 0.16]
     );
 
-    ojo.establecerRotacion(-Math.PI / 8, 0, 0);
+    ojo.establecerRotacion(0, 0, 0);
 
-    // Ponemos los brazos a los lados del tanque
+    // Ponemos las estacas a los lados del tanque
+    const giroBrazo = Math.PI + lado * 0.95;
+
     parte(
-      'estacaBrazo', estaca, madera,
-      [lado * 0.79, 0.53, 0],
-      [0.13, 0.44, 0.13],
-      Math.PI + lado * 0.8
+      'estacaBrazo', estaca, maderaBrazo,
+      [lado * 0.67, 0.60, 0],
+      [0.11, 0.62, 0.11],
+      giroBrazo
     );
 
+    // El brazo rodea la estaca
     parte(
-      'brazoReal', esfera, piel,
-      [lado * 0.86, 0.49, 0],
-      [0.075, 0.19, 0.075],
-      lado * 0.65
+      'brazoReal', geoBrazo, piel,
+      [lado * 0.77, 0.53, 0],
+      [0.12, 0.42, 0.12],
+      giroBrazo
     );
 
     // Armamos los guantes
     parte(
       'puñoReal', esfera, guante,
-      [lado * 0.94, 0.42, 0],
+      [lado * 0.94, 0.40, 0],
       [0.08, 0.045, 0.075]
     );
 
@@ -718,7 +911,7 @@ function crearTanqueReal(gl: WebGL2RenderingContext, tanque: Tanque) {
   return real;
 }
 
-// Dejamos la boca original encima del spray
+// Dejamos la boca encima del spray
 function pintarBoca(
   ctx: OffscreenCanvasRenderingContext2D,
   base: HTMLImageElement,
@@ -728,7 +921,8 @@ function pintarBoca(
 
   ctx.globalCompositeOperation = 'source-atop';
   ctx.globalAlpha = 0.85;
-  ctx.drawImage(spray, 1330, 1165, 900, 510);
+  ctx.drawImage(spray, 1180, 1080, 1180, 720);
+  ctx.drawImage(spray, 1180, 1240, 1180, 720);
 
   ctx.restore();
   ctx.save();
