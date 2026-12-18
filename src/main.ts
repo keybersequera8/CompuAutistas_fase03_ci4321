@@ -663,8 +663,9 @@ function update(
 
   // Evalúa colisiones únicamente cuando el proyectil está volando en la escena
   if (proyectil.estado === 'en_vuelo') {
-    // Recarga el proyectil en la punta del cañón si golpea el suelo
+    // Apaga la estela y recarga el proyectil si golpea el suelo.
     if (colisionaConSuelo(proyectil.posicion)) {
+      estelaProyectil.desactivar();
       proyectil.reiniciar(matrizPunta);
     } else {
       // Verifica si el proyectil alcanza alguno de los tres objetivos activos
@@ -687,6 +688,8 @@ function update(
             normalImpacto,
           );
           efectoImpacto.detonar(puntoImpacto, normalImpacto);
+          // Apaga la estela progresivamente al impactar contra el objetivo.
+          estelaProyectil.desactivar();
           // Oculta el objetivo alcanzado, suma puntaje y recarga el proyectil
           objetivo.activo = false;
           state.puntaje += PUNTOS_POR_OBJETIVO;
