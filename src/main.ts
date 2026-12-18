@@ -649,7 +649,7 @@ function update(
   if (disparoPendiente) {
     if (proyectil.estado === 'disponible') {
       proyectil.disparar(matrizPunta, state.fuerza);
-      // Activa la estela de humo en la boca del cañón al disparar.
+      // Activa la estela del proyectil en la boca del cañón al disparar.
       estelaProyectil.activar(proyectil.posicion);
     }
     disparoPendiente = false;
@@ -969,9 +969,9 @@ for (let i = 0; i < 2; i++) {
   const sistemaParticulas = new SistemaParticulas(gl);
   // Crea el efecto de impacto y registra sus emisores en el sistema de partículas.
   const efectoImpacto = new EfectoImpacto(gl, sistemaParticulas);
-  // Crea la estela del proyectil y registra su emisor en el sistema.
+  // Crea la estela del proyectil y registra sus emisores en el sistema.
   const estelaProyectil = new EstelaProyectil(sistemaParticulas);
-  // Registra aquí futuros emisores: estela del proyectil, impactos en objetivos y efectos del equipo.
+  // Inicializa el emisor temporal de prueba si MODO_PRUEBA_PARTICULAS está activo.
   const emisorPrueba = inicializarEmisorPrueba(sistemaParticulas, escena);
 
   // Inicializa el HUD ortográfico y lo sincroniza con cámara, fuerza y puntaje iniciales

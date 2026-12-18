@@ -24,7 +24,7 @@ export class EstelaProyectil {
       modoMezcla: 'alfa',
       textura: texturaBase,
       maxParticulas: 140,
-      tasaEmision: 80,
+      tasaEmision: 85,
       duracionEmisor: null,
       activo: false,
       gravedad: 0.1,
@@ -32,13 +32,13 @@ export class EstelaProyectil {
         min: [-0.15, -0.15, -0.15],
         max: [0.15, 0.15, 0.15],
       },
-      rangoTamaño: { min: 0.25, max: 0.4 },
-      rangoTiempoVida: { min: 0.7, max: 1.1 },
+      rangoTamaño: { min: 0.3, max: 0.44 },
+      rangoTiempoVida: { min: 0.75, max: 1.15 },
       rangoDispersion: {
         min: [-0.04, -0.04, -0.04],
         max: [0.04, 0.04, 0.04],
       },
-      colorInicial: [0.92, 0.92, 0.92, 0.55],
+      colorInicial: [0.92, 0.92, 0.92, 0.58],
       colorFinal: [0.75, 0.75, 0.75, 0.0],
     };
 
@@ -49,7 +49,7 @@ export class EstelaProyectil {
       modoMezcla: 'aditivo',
       textura: texturaBase,
       maxParticulas: 60,
-      tasaEmision: 80,
+      tasaEmision: 85,
       duracionEmisor: null,
       activo: false,
       gravedad: 0,
@@ -57,13 +57,13 @@ export class EstelaProyectil {
         min: [-0.08, -0.08, -0.08],
         max: [0.08, 0.08, 0.08],
       },
-      rangoTamaño: { min: 0.18, max: 0.28 },
+      rangoTamaño: { min: 0.24, max: 0.32 },
       rangoTiempoVida: { min: 0.14, max: 0.26 },
       rangoDispersion: {
-        min: [-0.02, -0.02, -0.02],
-        max: [0.02, 0.02, 0.02],
+        min: [-0.03, -0.03, -0.03],
+        max: [0.03, 0.03, 0.03],
       },
-      colorInicial: [1.0, 0.82, 0.3, 0.85],
+      colorInicial: [1.0, 0.84, 0.32, 0.85],
       colorFinal: [1.0, 0.35, 0.05, 0.0],
     };
 
