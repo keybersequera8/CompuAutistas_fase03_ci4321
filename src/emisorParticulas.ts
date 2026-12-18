@@ -1,6 +1,6 @@
-// src/emisorParticulas.ts: emisor de partículas en CPU con Object Pooling, emisión continua y simulación física.
+// src/emisorParticulas.ts: emisor de partículas en CPU con Object Pooling, emisión continua, ráfagas y control de ciclo.
 
-import { vec3 } from 'gl-matrix';
+import { vec3, type ReadonlyVec3 } from 'gl-matrix';
 import type { ConfiguracionEmisor, Particula } from './particulasTipos';
 
 // Longitud mínima para normalizar vectores sin dividir por cero.
@@ -9,16 +9,24 @@ const UMBRAL_EJE = 1e-6;
 // Duración mínima de vida en segundos para evitar divisiones por cero.
 const DURACION_MINIMA_VIDA = 0.001;
 
+// Parámetros opcionales de posición y dirección para orientar una ráfaga puntual de partículas.
+export interface OpcionesRafaga {
+  // Posición temporal en el mundo desde donde nace la ráfaga.
+  posicion?: ReadonlyVec3;
+  // Dirección o normal base hacia donde se orienta la ráfaga.
+  direccion?: ReadonlyVec3;
+}
+
 // Devuelve un número aleatorio uniforme entre los límites mínimo y máximo indicados.
 function aleatorioEnRango(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-// EmisorParticulas administra un pool fijo de partículas, su emisión continua y su simulación física por cuadro.
+// EmisorParticulas administra un pool fijo de partículas, su emisión continua, ráfagas y simulación física por cuadro.
 export class EmisorParticulas {
   public readonly configuracion: ConfiguracionEmisor;
   public readonly posicion: vec3;
-  public activo: boolean;
+  public encendido: boolean;
 
   private readonly particulas: Particula[];
   private readonly tamañosIniciales: Float32Array;
@@ -27,6 +35,9 @@ export class EmisorParticulas {
   private readonly ejeCono: vec3;
   private readonly tangenteCono: vec3;
   private readonly bitangenteCono: vec3;
+  private readonly ejeRafaga: vec3;
+  private readonly tangenteRafaga: vec3;
+  private readonly bitangenteRafaga: vec3;
   private anguloCono: number;
   private rapidezMin: number;
   private rapidezMax: number;
@@ -35,7 +46,7 @@ export class EmisorParticulas {
   private tiempoActivo: number;
   private cursorPool: number;
 
-  // Pre-reserva el pool fijo de partículas y calcula los ejes del cono de emisión.
+  // Pre-reserva el pool fijo de partículas y prepara los ejes del cono de emisión.
   constructor(configuracion: ConfiguracionEmisor) {
     this.configuracion = configuracion;
     this.posicion = vec3.fromValues(
@@ -43,7 +54,7 @@ export class EmisorParticulas {
       configuracion.posicion[1],
       configuracion.posicion[2],
     );
-    this.activo = configuracion.activo;
+    this.encendido = configuracion.activo;
 
     this.capacidadMaxima = Math.max(0, Math.floor(configuracion.maxParticulas));
     this.particulas = new Array<Particula>(this.capacidadMaxima);
@@ -64,6 +75,9 @@ export class EmisorParticulas {
     this.ejeCono = vec3.fromValues(0, 1, 0);
     this.tangenteCono = vec3.fromValues(1, 0, 0);
     this.bitangenteCono = vec3.fromValues(0, 0, 1);
+    this.ejeRafaga = vec3.fromValues(0, 1, 0);
+    this.tangenteRafaga = vec3.fromValues(1, 0, 0);
+    this.bitangenteRafaga = vec3.fromValues(0, 0, 1);
     this.anguloCono = Math.PI;
     this.rapidezMin = 0;
     this.rapidezMax = 0;
@@ -80,24 +94,25 @@ export class EmisorParticulas {
     return this.particulas;
   }
 
-  // Actualiza la posición de origen del emisor en el mundo sin reservar memoria.
-  public establecerPosicion(x: number, y: number, z: number): void {
-    vec3.set(this.posicion, x, y, z);
+  // Copia la nueva posición de origen para futuras partículas sin afectar las ya emitidas.
+  public establecerPosicion(posicion: ReadonlyVec3): void {
+    vec3.set(this.posicion, posicion[0], posicion[1], posicion[2]);
   }
 
-  // Activa la emisión automática de partículas y reinicia el reloj del emisor.
+  // Reanuda la emisión continua limpiando el acumulador para evitar saltos bruscos.
   public encender(): void {
-    this.activo = true;
+    this.encendido = true;
     this.tiempoActivo = 0;
     this.acumuladorEmision = 0;
   }
 
-  // Detiene la emisión automática permitiendo que las partículas activas terminen su vida.
+  // Detiene el nacimiento de nuevas partículas dejando que las activas mueran naturalmente.
   public apagar(): void {
-    this.activo = false;
+    this.encendido = false;
+    this.acumuladorEmision = 0;
   }
 
-  // Desactiva todas las partículas del pool y restablece los contadores del emisor.
+  // Desactiva al instante todas las partículas del pool y reinicia el acumulador de emisión.
   public reiniciar(): void {
     for (let i = 0; i < this.capacidadMaxima; i++) {
       this.particulas[i].activa = false;
@@ -106,20 +121,46 @@ export class EmisorParticulas {
     this.acumuladorEmision = 0;
     this.tiempoActivo = 0;
     this.cursorPool = 0;
-    this.activo = this.configuracion.activo;
+    this.encendido = this.configuracion.activo;
   }
 
-  // Activa de inmediato hasta la cantidad solicitada de partículas recicladas del pool.
-  public emitirRafaga(cantidad: number): void {
-    const total = Math.max(0, Math.floor(cantidad));
+  // Activa hasta la cantidad pedida de partículas libres ignorando excesos, incluso si está apagado.
+  public emitirRafaga(cantidad: number, opciones?: OpcionesRafaga): void {
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      return;
+    }
+
+    const origen: ReadonlyVec3 = opciones?.posicion ?? this.posicion;
+    let eje: ReadonlyVec3 = this.ejeCono;
+    let tangente: ReadonlyVec3 = this.tangenteCono;
+    let bitangente: ReadonlyVec3 = this.bitangenteCono;
+
+    const direccion = opciones?.direccion;
+    if (direccion !== undefined) {
+      const longitud = Math.hypot(direccion[0], direccion[1], direccion[2]);
+      if (longitud > UMBRAL_EJE) {
+        vec3.set(
+          this.ejeRafaga,
+          direccion[0] / longitud,
+          direccion[1] / longitud,
+          direccion[2] / longitud,
+        );
+        this.construirBaseOrtonormal(this.ejeRafaga, this.tangenteRafaga, this.bitangenteRafaga);
+        eje = this.ejeRafaga;
+        tangente = this.tangenteRafaga;
+        bitangente = this.bitangenteRafaga;
+      }
+    }
+
+    const total = Math.floor(cantidad);
     for (let i = 0; i < total; i++) {
-      if (!this.emitirUnaParticula()) {
+      if (!this.emitirUnaParticula(origen, eje, tangente, bitangente)) {
         break;
       }
     }
   }
 
-  // Simula las partículas activas con el delta en segundos y emite nuevas según la tasa.
+  // Simula las partículas activas con el delta en segundos y emite nuevas si está encendido.
   public actualizar(dt: number): void {
     if (!Number.isFinite(dt) || dt <= 0) {
       return;
@@ -156,15 +197,16 @@ export class EmisorParticulas {
       particula.color[3] = colorInicial[3] + (colorFinal[3] - colorInicial[3]) * progreso;
     }
 
-    // Controla la duración del emisor y acumula la emisión continua por cuadro.
-    if (!this.activo) {
+    // Detiene la emisión continua si el emisor está apagado o agotó su duración.
+    if (!this.encendido) {
       return;
     }
 
     if (this.configuracion.duracionEmisor !== null) {
       this.tiempoActivo += dt;
       if (this.tiempoActivo >= this.configuracion.duracionEmisor) {
-        this.activo = false;
+        this.encendido = false;
+        this.acumuladorEmision = 0;
         return;
       }
     }
@@ -178,7 +220,7 @@ export class EmisorParticulas {
     if (porEmitir > 0) {
       this.acumuladorEmision -= porEmitir;
       for (let i = 0; i < porEmitir; i++) {
-        if (!this.emitirUnaParticula()) {
+        if (!this.emitirUnaParticula(this.posicion, this.ejeCono, this.tangenteCono, this.bitangenteCono)) {
           break;
         }
       }
@@ -219,25 +261,38 @@ export class EmisorParticulas {
       this.rapidezMax = Math.max(hx, hy, hz);
     }
 
-    // Construye dos ejes perpendiculares al eje del cono evitando colinealidad.
-    if (Math.abs(this.ejeCono[1]) > 0.99) {
-      vec3.set(this.tangenteCono, 1, 0, 0);
+    this.construirBaseOrtonormal(this.ejeCono, this.tangenteCono, this.bitangenteCono);
+  }
+
+  // Calcula dos vectores unitarios perpendiculares al eje dado sin reservar memoria.
+  private construirBaseOrtonormal(
+    eje: ReadonlyVec3,
+    tangenteSalida: vec3,
+    bitangenteSalida: vec3,
+  ): void {
+    if (Math.abs(eje[1]) > 0.99) {
+      vec3.set(tangenteSalida, 1, 0, 0);
     } else {
-      vec3.set(this.tangenteCono, 0, 1, 0);
+      vec3.set(tangenteSalida, 0, 1, 0);
     }
-    vec3.cross(this.bitangenteCono, this.ejeCono, this.tangenteCono);
-    vec3.normalize(this.bitangenteCono, this.bitangenteCono);
-    vec3.cross(this.tangenteCono, this.bitangenteCono, this.ejeCono);
-    vec3.normalize(this.tangenteCono, this.tangenteCono);
+    vec3.cross(bitangenteSalida, eje, tangenteSalida);
+    vec3.normalize(bitangenteSalida, bitangenteSalida);
+    vec3.cross(tangenteSalida, bitangenteSalida, eje);
+    vec3.normalize(tangenteSalida, tangenteSalida);
   }
 
   // Recicla una partícula inactiva del pool y devuelve falso si está lleno.
-  private emitirUnaParticula(): boolean {
+  private emitirUnaParticula(
+    origen: ReadonlyVec3,
+    eje: ReadonlyVec3,
+    tangente: ReadonlyVec3,
+    bitangente: ReadonlyVec3,
+  ): boolean {
     const indice = this.buscarIndiceInactivo();
     if (indice === -1) {
       return false;
     }
-    this.inicializarParticula(this.particulas[indice], indice);
+    this.inicializarParticula(this.particulas[indice], indice, origen, eje, tangente, bitangente);
     return true;
   }
 
@@ -254,10 +309,17 @@ export class EmisorParticulas {
   }
 
   // Sobrescribe posición, velocidad en cono, tamaño, color y vida sobre una partícula reciclada.
-  private inicializarParticula(particula: Particula, indice: number): void {
-    let px = this.posicion[0];
-    let py = this.posicion[1];
-    let pz = this.posicion[2];
+  private inicializarParticula(
+    particula: Particula,
+    indice: number,
+    origen: ReadonlyVec3,
+    eje: ReadonlyVec3,
+    tangente: ReadonlyVec3,
+    bitangente: ReadonlyVec3,
+  ): void {
+    let px = origen[0];
+    let py = origen[1];
+    let pz = origen[2];
 
     const dispersion = this.configuracion.rangoDispersion;
     if (dispersion !== undefined) {
@@ -276,17 +338,17 @@ export class EmisorParticulas {
     const sinPhi = Math.sin(phi);
 
     const dx =
-      this.tangenteCono[0] * sinTheta * cosPhi +
-      this.bitangenteCono[0] * sinTheta * sinPhi +
-      this.ejeCono[0] * cosTheta;
+      tangente[0] * sinTheta * cosPhi +
+      bitangente[0] * sinTheta * sinPhi +
+      eje[0] * cosTheta;
     const dy =
-      this.tangenteCono[1] * sinTheta * cosPhi +
-      this.bitangenteCono[1] * sinTheta * sinPhi +
-      this.ejeCono[1] * cosTheta;
+      tangente[1] * sinTheta * cosPhi +
+      bitangente[1] * sinTheta * sinPhi +
+      eje[1] * cosTheta;
     const dz =
-      this.tangenteCono[2] * sinTheta * cosPhi +
-      this.bitangenteCono[2] * sinTheta * sinPhi +
-      this.ejeCono[2] * cosTheta;
+      tangente[2] * sinTheta * cosPhi +
+      bitangente[2] * sinTheta * sinPhi +
+      eje[2] * cosTheta;
 
     const rapidez = aleatorioEnRango(this.rapidezMin, this.rapidezMax);
     vec3.set(particula.velocidad, dx * rapidez, dy * rapidez, dz * rapidez);
