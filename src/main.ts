@@ -23,6 +23,7 @@ import {
   COLOR_OBJETIVO,
   RADIO_OBJETIVO,
   PUNTOS_POR_OBJETIVO,
+  GRAVEDAD,
 } from './constants';
 
 // Importa el generador de mallas esféricas y la clase Proyectil
@@ -30,6 +31,7 @@ import { generarEsfera } from './esfera';
 import { Proyectil } from './proyectil';
 // Importa las utilidades de colisión para suelo, esferas y obstáculos AABB
 import {
+  calcularContactoEsferas,
   colisionanEsferas,
   colisionaConSuelo,
   crearCajaDesdePosicionYEscala,
@@ -56,6 +58,12 @@ import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
 import { cargarTexturaDesdeURL, generarTexturaArbusto } from './texturas';
+// Importa el sistema de partículas, emisor, estela, efecto de impacto y configuración.
+import { EfectoImpacto } from './efectoImpacto';
+import { EmisorParticulas } from './emisorParticulas';
+import { EstelaProyectil } from './estelaProyectil';
+import type { ConfiguracionEmisor } from './particulasTipos';
+import { SistemaParticulas } from './sistemaParticulas';
 
 const MAX_DT = 0.1; // seconds
 
@@ -229,7 +237,175 @@ let cPresionada = false;
 // Registra si el jugador presionó F para ciclar la fuerza
 let fPresionada = false;
 let vPresionada = false;
+// Registra si el jugador presionó I para detonar un impacto de prueba.
+let iPresionada = false;
 let indiceColor = 0;
+// Activa o desactiva el emisor temporal de prueba y sus teclas P, B y O.
+const MODO_PRUEBA_PARTICULAS: boolean = false;
+
+// Colores cálidos para modo esférico y fríos para modo cilíndrico en la prueba visual.
+const COLOR_PRUEBA_ESFERICO_INICIAL: readonly [number, number, number, number] = [1.0, 0.85, 0.25, 0.95];
+const COLOR_PRUEBA_ESFERICO_FINAL: readonly [number, number, number, number] = [1.0, 0.25, 0.05, 0.0];
+const COLOR_PRUEBA_CILINDRICO_INICIAL: readonly [number, number, number, number] = [0.3, 0.85, 1.0, 0.95];
+const COLOR_PRUEBA_CILINDRICO_FINAL: readonly [number, number, number, number] = [0.05, 0.35, 1.0, 0.0];
+
+// Registra la tecla P para encender o apagar el emisor de prueba.
+let pPresionada = false;
+// Registra la tecla B para disparar una ráfaga puntual de prueba.
+let bPresionada = false;
+// Registra la tecla O para alternar el modo de billboard de prueba.
+let oPresionada = false;
+
+// Offsets locales y vectores reutilizables para posicionar el emisor y sus ráfagas.
+const OFFSET_EMISOR_PRUEBA: readonly [number, number, number] = [0, 1.4, 0];
+const OFFSET_RAFAGA_FRENTE_TANQUE: readonly [number, number, number] = [0, 0.9, -2.0];
+const posicionEmisorPrueba = vec3.create();
+const posicionRafagaPrueba = vec3.create();
+const direccionRafagaPrueba = vec3.create();
+// Vectores temporales reutilizables para calcular punto y normal de impacto sin reservar memoria.
+const puntoImpacto = vec3.create();
+const normalImpacto = vec3.create();
+// Posición local frente al tanque (-Z) para los impactos de prueba.
+const OFFSET_IMPACTO_PRUEBA: readonly [number, number, number] = [0, 1.5, -4.5];
+
+// Limpia las banderas pendientes del modo de prueba de partículas.
+function limpiarTeclasPruebaParticulas(): void {
+  pPresionada = false;
+  bPresionada = false;
+  oPresionada = false;
+}
+
+// Registra las teclas P, B y O solo cuando el modo de prueba está activo.
+function registrarTeclasPruebaParticulas(e: KeyboardEvent): void {
+  if (!MODO_PRUEBA_PARTICULAS || e.repeat) {
+    return;
+  }
+  if (e.code === 'KeyP') {
+    pPresionada = true;
+  } else if (e.code === 'KeyB') {
+    bPresionada = true;
+  } else if (e.code === 'KeyO') {
+    oPresionada = true;
+  }
+}
+
+// Asigna colores cálidos en modo esférico o fríos en cilíndrico para distinguirlos visualmente.
+function aplicarColorModoPrueba(emisor: EmisorParticulas): void {
+  if (emisor.obtenerModoBillboard() === 'esferico') {
+    emisor.configuracion.colorInicial = COLOR_PRUEBA_ESFERICO_INICIAL;
+    emisor.configuracion.colorFinal = COLOR_PRUEBA_ESFERICO_FINAL;
+  } else {
+    emisor.configuracion.colorInicial = COLOR_PRUEBA_CILINDRICO_INICIAL;
+    emisor.configuracion.colorFinal = COLOR_PRUEBA_CILINDRICO_FINAL;
+  }
+}
+
+// Crea el emisor de prueba temporal con parámetros visibles en todas las cámaras.
+function crearEmisorPrueba(): EmisorParticulas {
+  const configuracion: ConfiguracionEmisor = {
+    posicion: [0, 1.4, 0],
+    modoBillboard: 'esferico',
+    modoMezcla: 'alfa',
+    textura: null,
+    maxParticulas: 160,
+    tasaEmision: 35,
+    duracionEmisor: null,
+    activo: false,
+    gravedad: GRAVEDAD * 0.25,
+    rangoVelocidad: {
+      min: [-1.4, 2.2, -1.4],
+      max: [1.4, 4.2, 1.4],
+    },
+    rangoTamaño: { min: 0.35, max: 0.7 },
+    rangoTiempoVida: { min: 1.0, max: 1.8 },
+    rangoDispersion: {
+      min: [-0.25, 0, -0.25],
+      max: [0.25, 0.2, 0.25],
+    },
+    colorInicial: COLOR_PRUEBA_ESFERICO_INICIAL,
+    colorFinal: COLOR_PRUEBA_ESFERICO_FINAL,
+  };
+  return new EmisorParticulas(configuracion);
+}
+
+// Sincroniza la posición del emisor de prueba sobre el tanque si está activo.
+function sincronizarEmisorPrueba(
+  escena: EscenaJuego,
+  emisorPrueba: EmisorParticulas | null,
+): void {
+  if (!MODO_PRUEBA_PARTICULAS || emisorPrueba === null) {
+    return;
+  }
+  vec3.transformMat4(
+    posicionEmisorPrueba,
+    OFFSET_EMISOR_PRUEBA,
+    escena.tanque.nodoBase.matrizMundo,
+  );
+  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+}
+
+// Crea y registra el emisor de prueba si MODO_PRUEBA_PARTICULAS está activo.
+function inicializarEmisorPrueba(
+  sistemaParticulas: SistemaParticulas,
+  escena: EscenaJuego,
+): EmisorParticulas | null {
+  if (!MODO_PRUEBA_PARTICULAS) {
+    return null;
+  }
+  const emisor = crearEmisorPrueba();
+  sincronizarEmisorPrueba(escena, emisor);
+  sistemaParticulas.agregarEmisor(emisor);
+  return emisor;
+}
+
+// Procesa las teclas P, B y O para probar el emisor temporal.
+function procesarTeclasPruebaParticulas(
+  escena: EscenaJuego,
+  emisorPrueba: EmisorParticulas | null,
+): void {
+  if (!MODO_PRUEBA_PARTICULAS || emisorPrueba === null) {
+    limpiarTeclasPruebaParticulas();
+    return;
+  }
+
+  // Alterna el encendido del emisor continuo de prueba al pulsar P.
+  if (pPresionada) {
+    if (emisorPrueba.encendido) {
+      emisorPrueba.apagar();
+    } else {
+      emisorPrueba.encender();
+    }
+    pPresionada = false;
+  }
+
+  // Dispara una ráfaga frente al tanque al pulsar B, incluso apagado.
+  if (bPresionada) {
+    const matrizBase = escena.tanque.nodoBase.matrizMundo;
+    vec3.transformMat4(posicionRafagaPrueba, OFFSET_RAFAGA_FRENTE_TANQUE, matrizBase);
+    vec3.set(
+      direccionRafagaPrueba,
+      -matrizBase[8],
+      -matrizBase[9] + 0.5,
+      -matrizBase[10],
+    );
+    emisorPrueba.emitirRafaga(30, {
+      posicion: posicionRafagaPrueba,
+      direccion: direccionRafagaPrueba,
+    });
+    bPresionada = false;
+  }
+
+  // Alterna el modo de billboard con O y actualiza su señal visual.
+  if (oPresionada) {
+    const modoSiguiente =
+      emisorPrueba.obtenerModoBillboard() === 'esferico'
+        ? 'cilindrico_y'
+        : 'esferico';
+    emisorPrueba.establecerModoBillboard(modoSiguiente);
+    aplicarColorModoPrueba(emisorPrueba);
+    oPresionada = false;
+  }
+}
 
 // Actualiza el estado de las teclas WASD en la entrada del usuario
 function cambiarTeclaMovimiento(e: KeyboardEvent, activo: boolean): void {
@@ -277,6 +453,11 @@ function setupInput(): void {
     if (e.code === 'KeyV' && !e.repeat) {
       vPresionada = true;
     }
+    // Registra la tecla I sin repetición para detonar un impacto de prueba.
+    if (e.code === 'KeyI' && !e.repeat) {
+      iPresionada = true;
+    }
+    registrarTeclasPruebaParticulas(e);
 
     // Cambiamos el nivel de fuerza
     if (e.code === 'Digit1') state.fuerza = 1;
@@ -296,8 +477,13 @@ function actualizarVisibilidadProyectil(escena: EscenaJuego): void {
   escena.nodoProyectil.visible = !(enPrimeraPersona && proyectil.estado === 'disponible');
 }
 
-// Procesa reinicio con R, cambio de cámara con C y fuerza con F
-function processInput(escena: EscenaJuego): void {
+// Procesa reinicio con R, cámara con C, fuerza con F e impacto de prueba con I.
+function processInput(
+  escena: EscenaJuego,
+  sistemaParticulas: SistemaParticulas,
+  efectoImpacto: EfectoImpacto,
+  emisorPrueba: EmisorParticulas | null,
+): void {
   // Reiniciamos el tanque y devuelve el proyectil al tubo con R
   if (rPresionada) {
     // Restablece fuerza, puntaje, pendientes y reinicia el tanque y sus matrices
@@ -307,10 +493,14 @@ function processInput(escena: EscenaJuego): void {
     disparoPendiente = false;
     fPresionada = false;
     vPresionada = false;
+    iPresionada = false;
+    limpiarTeclasPruebaParticulas();
     indiceColor = 0;  
 
     escena.tanque.reiniciar();
     escena.raizEscena.actualizarMatricesMundo();
+    sistemaParticulas.reiniciarTodos();
+    sincronizarEmisorPrueba(escena, emisorPrueba);
 
     const matrizPunta = escena.tanque.nodoPuntaCañon.matrizMundo;
     proyectil.reiniciar(matrizPunta);
@@ -351,6 +541,23 @@ function processInput(escena: EscenaJuego): void {
   if (vPresionada) {
     indiceColor = (indiceColor + 1) % PALETA_COLORES_TANQUE.length;
     vPresionada = false;
+  }
+
+  procesarTeclasPruebaParticulas(escena, emisorPrueba);
+
+  // Calcula posición y normal frente al tanque y detona un impacto de prueba con I.
+  if (iPresionada) {
+    const matrizBase = escena.tanque.nodoBase.matrizMundo;
+    vec3.transformMat4(puntoImpacto, OFFSET_IMPACTO_PRUEBA, matrizBase);
+    vec3.set(
+      normalImpacto,
+      matrizBase[8],
+      matrizBase[9] + 0.35,
+      matrizBase[10],
+    );
+    vec3.normalize(normalImpacto, normalImpacto);
+    efectoImpacto.detonar(puntoImpacto, normalImpacto);
+    iPresionada = false;
   }
 }
 
@@ -412,15 +619,18 @@ function crearEscena(
   return { raizEscena, tanque, nodoProyectil, nodosObjetivos };
 }
 
-// Actualiza tanque, cañón, proyectil, objetivos, HUD y matrices del grafo en CPU
-function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
+// Actualiza tanque, cañón, proyectil, objetivos, partículas, HUD y matrices del grafo en CPU
+function update(
+  t: Tiempo,
+  escena: EscenaJuego,
+  hud: InterfazHUD,
+  sistemaParticulas: SistemaParticulas,
+  efectoImpacto: EfectoImpacto,
+  estelaProyectil: EstelaProyectil,
+  emisorPrueba: EmisorParticulas | null,
+): void {
   // Extrae el delta de tiempo en segundos para los cálculos cinemáticos
   const dt = t.delta;
-
-  // Volvemos a activar los objetivos
-  for (const objetivo of objetivos) {
-    objetivo.activo = true;
-  }
 
   escena.tanque.actualizarMovimiento(entradaUsuario, dt);
   // Resuelve colisiones del tanque contra obstáculos sólidos antes de actualizar matrices
@@ -439,6 +649,8 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
   if (disparoPendiente) {
     if (proyectil.estado === 'disponible') {
       proyectil.disparar(matrizPunta, state.fuerza);
+      // Activa la estela del proyectil en la boca del cañón al disparar.
+      estelaProyectil.activar(proyectil.posicion);
     }
     disparoPendiente = false;
   }
@@ -451,8 +663,9 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
 
   // Evalúa colisiones únicamente cuando el proyectil está volando en la escena
   if (proyectil.estado === 'en_vuelo') {
-    // Recarga el proyectil en la punta del cañón si golpea el suelo
+    // Apaga la estela y recarga el proyectil si golpea el suelo.
     if (colisionaConSuelo(proyectil.posicion)) {
+      estelaProyectil.desactivar();
       proyectil.reiniciar(matrizPunta);
     } else {
       // Verifica si el proyectil alcanza alguno de los tres objetivos activos
@@ -466,6 +679,17 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
             RADIO_OBJETIVO
           )
         ) {
+          // Calcula el punto de contacto y detona el efecto antes de reiniciar el proyectil.
+          calcularContactoEsferas(
+            proyectil.posicion,
+            objetivo.posicion,
+            RADIO_OBJETIVO,
+            puntoImpacto,
+            normalImpacto,
+          );
+          efectoImpacto.detonar(puntoImpacto, normalImpacto);
+          // Apaga la estela progresivamente al impactar contra el objetivo.
+          estelaProyectil.desactivar();
           // Oculta el objetivo alcanzado, suma puntaje y recarga el proyectil
           objetivo.activo = false;
           state.puntaje += PUNTOS_POR_OBJETIVO;
@@ -492,6 +716,13 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
   for (let i = 0; i < objetivos.length; i++) {
     escena.nodosObjetivos[i].visible = objetivos[i].activo;
   }
+
+  sincronizarEmisorPrueba(escena, emisorPrueba);
+  // Actualiza la posición de la estela mientras el proyectil sigue en vuelo.
+  if (proyectil.estado === 'en_vuelo') {
+    estelaProyectil.actualizarPosicion(proyectil.posicion);
+  }
+  sistemaParticulas.actualizar(dt);
 }
 
 // Limpia los buffers, aplica la vista actual y dibuja el grafo 3D y el HUD 2D
@@ -505,6 +736,7 @@ function render(
   skybox: Skybox,
   cieloNegro: WebGLTexture,
   billboards: SistemaBillboards,
+  sistemaParticulas: SistemaParticulas,
 ): void {
   const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
 
@@ -526,6 +758,13 @@ function render(
   ff.setViewMatrix(camara.obtenerMatrizVista());
   raizEscena.renderizar(gl, ff);
   billboards.renderizar(gl, ff);
+  // Dibuja el sistema de partículas tras los billboards y antes del HUD.
+  sistemaParticulas.renderizar(
+    gl,
+    ff,
+    camara.obtenerMatrizVista(),
+    camara.obtenerPosicionOjo(),
+  );
   hud.renderizar(gl, ff, proyeccionPerspectiva);
 }
 
@@ -726,6 +965,15 @@ for (let i = 0; i < 2; i++) {
     gl, BILLBOARDS_ESCENA, arbusto
   );
 
+  // Inicializa el sistema general de partículas listo para los emisores del juego.
+  const sistemaParticulas = new SistemaParticulas(gl);
+  // Crea el efecto de impacto y registra sus emisores en el sistema de partículas.
+  const efectoImpacto = new EfectoImpacto(gl, sistemaParticulas);
+  // Crea la estela del proyectil y registra sus emisores en el sistema.
+  const estelaProyectil = new EstelaProyectil(sistemaParticulas);
+  // Inicializa el emisor temporal de prueba si MODO_PRUEBA_PARTICULAS está activo.
+  const emisorPrueba = inicializarEmisorPrueba(sistemaParticulas, escena);
+
   // Inicializa el HUD ortográfico y lo sincroniza con cámara, fuerza y puntaje iniciales
   const hud = new InterfazHUD(gl);
   hud.actualizar(camara.obtenerEstadoHUD());
@@ -743,7 +991,7 @@ for (let i = 0; i < 2; i++) {
       tiempo.actualizar(now, MAX_DT);
     }
 
-    processInput(escena);
+    processInput(escena, sistemaParticulas, efectoImpacto, emisorPrueba);
     const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
     manos.visible = !cenital;
     titere.actualizar(cenital);
@@ -772,7 +1020,7 @@ for (let i = 0; i < 2; i++) {
         [x, 1.35, z], [2.2, 2.7, 1.4]
       );
     }
-    update(tiempo, escena, hud);
+    update(tiempo, escena, hud, sistemaParticulas, efectoImpacto, estelaProyectil, emisorPrueba);
     actualizarAspecto(
       camara.obtenerEstadoHUD().tipo === TipoCamara.TerceraPersona,
       cenital, indiceColor
@@ -783,7 +1031,7 @@ for (let i = 0; i < 2; i++) {
 
     render(
       gl, ff, escena.raizEscena, hud, proyeccionPerspectiva,
-      sol, skybox, cieloNegro, billboards
+      sol, skybox, cieloNegro, billboards, sistemaParticulas
     );
     requestAnimationFrame(frame);
   }

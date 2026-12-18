@@ -389,3 +389,74 @@ export function generarTexturaTanqueNeutral(): DatosTexturaRGBA {
 
   return datos;
 }
+
+// Genera una textura WebGL2 circular blanca con degradado suave de alfa, lista para modular con ff.setColor.
+export function generarTexturaParticulaSuave(
+  gl: WebGL2RenderingContext,
+  tamaño: number = 64,
+): WebGLTexture {
+  // Inicializa píxeles blancos transparentes para evitar bordes oscuros al filtrar linealmente.
+  const fondoBlancoTransparente: ColorRGBA8 = [255, 255, 255, 0];
+  const datos = crearBuferRGBA(tamaño, tamaño, fondoBlancoTransparente);
+  const centro = (tamaño - 1) / 2;
+  const radio = Math.max(1, tamaño / 2 - 1);
+
+  // Calcula el degradado suave desde el centro opaco hasta el borde transparente.
+  for (let y = 0; y < tamaño; y++) {
+    for (let x = 0; x < tamaño; x++) {
+      const distanciaNormalizada = Math.hypot(x - centro, y - centro) / radio;
+      if (distanciaNormalizada < 1) {
+        const factor = 1 - distanciaNormalizada;
+        const suavizado = factor * factor * (3 - 2 * factor);
+        const alfa = Math.round(suavizado * 255);
+        pintarPixel(datos, x, y, [255, 255, 255, alfa]);
+      }
+    }
+  }
+
+  // Sube el búfer a WebGL2 con filtrado lineal y envoltura CLAMP_TO_EDGE.
+  return cargarTexturaDesdeURL(gl, null, datos, 'linear');
+}
+
+// Genera una textura WebGL2 blanca de chispa con núcleo brillante y rayos en cruz, modulable con ff.setColor.
+export function generarTexturaChispa(
+  gl: WebGL2RenderingContext,
+  tamaño: number = 64,
+): WebGLTexture {
+  // Usa fondo blanco transparente para evitar halos oscuros durante el filtrado lineal.
+  const fondoBlancoTransparente: ColorRGBA8 = [255, 255, 255, 0];
+  const datos = crearBuferRGBA(tamaño, tamaño, fondoBlancoTransparente);
+  const centro = (tamaño - 1) / 2;
+  const radio = Math.max(1, tamaño / 2 - 1);
+  const anchoRayo = 0.18;
+
+  // Combina un núcleo central intenso con rayos horizontales y verticales que se desvanecen.
+  for (let y = 0; y < tamaño; y++) {
+    for (let x = 0; x < tamaño; x++) {
+      const dx = (x - centro) / radio;
+      const dy = (y - centro) / radio;
+      const distancia = Math.hypot(dx, dy);
+
+      if (distancia < 1) {
+        const factorNucleo = Math.max(0, 1 - distancia / 0.45);
+        const nucleo = factorNucleo * factorNucleo;
+
+        const falloHorizontal = Math.max(0, 1 - Math.abs(dy) / anchoRayo);
+        const falloVertical = Math.max(0, 1 - Math.abs(dx) / anchoRayo);
+        const atenuacionBorde = 1 - distancia;
+
+        const rayoHorizontal = falloHorizontal * falloHorizontal * atenuacionBorde;
+        const rayoVertical = falloVertical * falloVertical * atenuacionBorde;
+        const intensidad = Math.min(1, nucleo + Math.max(rayoHorizontal, rayoVertical));
+        const alfa = Math.round(intensidad * 255);
+
+        if (alfa > 0) {
+          pintarPixel(datos, x, y, [255, 255, 255, alfa]);
+        }
+      }
+    }
+  }
+
+  // Sube la textura a WebGL2 con filtrado lineal y envoltura CLAMP_TO_EDGE.
+  return cargarTexturaDesdeURL(gl, null, datos, 'linear');
+}
