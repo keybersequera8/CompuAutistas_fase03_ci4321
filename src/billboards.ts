@@ -181,52 +181,115 @@ export function crearGeometriaQuadParticula(
   return { vao, numIndices: QUAD_PARTICULA_INDICES.length };
 }
 
-// Construye la matriz modelo de billboard esférico extrayendo los ejes de la vista transpuesta con posición y tamaño.
+// Longitud mínima válida para normalizar ejes de orientación sin divisiones por cero.
+const UMBRAL_LONGITUD_VECTOR = 1e-6;
+
+// Verifica que una dimensión sea finita y mayor que cero.
+function esDimensionValida(valor: number): boolean {
+  return Number.isFinite(valor) && valor > 0;
+}
+
+// Construye una matriz de billboard esférico ortonormal hacia la cámara y escribe el resultado en salida.
 export function crearMatrizBillboardEsferico(
   posicion: ReadonlyVec3,
-  tamaño: number,
+  ancho: number,
   matrizVista: ReadonlyMat4,
+  alto: number = ancho,
+  salida: mat4 = mat4.create(),
 ): mat4 {
-  // Extrae ejes derecha, arriba y frente desde las filas de la matriz de vista.
-  const derechaX = matrizVista[0];
-  const derechaY = matrizVista[4];
-  const derechaZ = matrizVista[8];
+  // Protege contra tamaños inválidos aplicando escala cero sin generar valores NaN.
+  const escalaValida = esDimensionValida(ancho) && esDimensionValida(alto);
+  const escalaX = escalaValida ? ancho : 0;
+  const escalaY = escalaValida ? alto : 0;
 
-  const arribaX = matrizVista[1];
-  const arribaY = matrizVista[5];
-  const arribaZ = matrizVista[9];
+  // Inicializa la orientación con la base identidad como respaldo seguro ante matrices degeneradas.
+  let derechaX = 1;
+  let derechaY = 0;
+  let derechaZ = 0;
 
-  const frenteX = matrizVista[2];
-  const frenteY = matrizVista[6];
-  const frenteZ = matrizVista[10];
+  let arribaX = 0;
+  let arribaY = 1;
+  let arribaZ = 0;
 
-  return mat4.fromValues(
-    derechaX * tamaño, derechaY * tamaño, derechaZ * tamaño, 0,
-    arribaX * tamaño,  arribaY * tamaño,  arribaZ * tamaño,  0,
-    frenteX,           frenteY,           frenteZ,           0,
-    posicion[0],       posicion[1],       posicion[2],       1,
+  let frenteX = 0;
+  let frenteY = 0;
+  let frenteZ = 1;
+
+  const vistaFrenteX = matrizVista[2];
+  const vistaFrenteY = matrizVista[6];
+  const vistaFrenteZ = matrizVista[10];
+  const longitudFrente = Math.hypot(vistaFrenteX, vistaFrenteY, vistaFrenteZ);
+
+  if (Number.isFinite(longitudFrente) && longitudFrente >= UMBRAL_LONGITUD_VECTOR) {
+    const fX = vistaFrenteX / longitudFrente;
+    const fY = vistaFrenteY / longitudFrente;
+    const fZ = vistaFrenteZ / longitudFrente;
+
+    const vistaArribaX = matrizVista[1];
+    const vistaArribaY = matrizVista[5];
+    const vistaArribaZ = matrizVista[9];
+
+    // Calcula derecha = arriba × frente para garantizar ortogonalidad con el eje frontal.
+    const dX = vistaArribaY * fZ - vistaArribaZ * fY;
+    const dY = vistaArribaZ * fX - vistaArribaX * fZ;
+    const dZ = vistaArribaX * fY - vistaArribaY * fX;
+    const longitudDerecha = Math.hypot(dX, dY, dZ);
+
+    if (Number.isFinite(longitudDerecha) && longitudDerecha >= UMBRAL_LONGITUD_VECTOR) {
+      derechaX = dX / longitudDerecha;
+      derechaY = dY / longitudDerecha;
+      derechaZ = dZ / longitudDerecha;
+
+      frenteX = fX;
+      frenteY = fY;
+      frenteZ = fZ;
+
+      // Calcula arriba = frente × derecha para completar la base ortonormal diestra.
+      arribaX = frenteY * derechaZ - frenteZ * derechaY;
+      arribaY = frenteZ * derechaX - frenteX * derechaZ;
+      arribaZ = frenteX * derechaY - frenteY * derechaX;
+    }
+  }
+
+  return mat4.set(
+    salida,
+    derechaX * escalaX, derechaY * escalaX, derechaZ * escalaX, 0,
+    arribaX * escalaY,  arribaY * escalaY,  arribaZ * escalaY,  0,
+    frenteX,            frenteY,            frenteZ,            0,
+    posicion[0],        posicion[1],        posicion[2],        1,
   );
 }
 
-// Construye la matriz modelo de billboard cilíndrico rotando en Y hacia la cámara con resguardo ante distancia mínima.
+// Construye una matriz de billboard cilíndrico rotado en Y hacia la cámara y la guarda en salida.
 export function crearMatrizBillboardCilindrico(
   posicion: ReadonlyVec3,
-  tamaño: number,
+  ancho: number,
   posicionCamara: ReadonlyVec3,
+  alto: number = ancho,
+  salida: mat4 = mat4.create(),
 ): mat4 {
+  // Protege contra tamaños inválidos aplicando escala cero sin generar valores NaN.
+  const escalaValida = esDimensionValida(ancho) && esDimensionValida(alto);
+  const escalaX = escalaValida ? ancho : 0;
+  const escalaY = escalaValida ? alto : 0;
+
   const dx = posicionCamara[0] - posicion[0];
   const dz = posicionCamara[2] - posicion[2];
   const distanciaHorizontal = Math.hypot(dx, dz);
 
-  const matriz = mat4.create();
-  mat4.translate(matriz, matriz, posicion);
-
-  // Rota en Y solo si la cámara no está directamente encima de la partícula.
-  if (distanciaHorizontal >= UMBRAL_DISTANCIA_HORIZONTAL) {
-    const anguloY = Math.atan2(dx, dz);
-    mat4.rotateY(matriz, matriz, anguloY);
+  // Usa la base identidad si la cámara está justo encima para evitar divisiones por cero.
+  let coseno = 1;
+  let seno = 0;
+  if (Number.isFinite(distanciaHorizontal) && distanciaHorizontal >= UMBRAL_DISTANCIA_HORIZONTAL) {
+    seno = dx / distanciaHorizontal;
+    coseno = dz / distanciaHorizontal;
   }
 
-  mat4.scale(matriz, matriz, [tamaño, tamaño, 1]);
-  return matriz;
+  return mat4.set(
+    salida,
+    coseno * escalaX, 0,       -seno * escalaX, 0,
+    0,                escalaY, 0,               0,
+    seno,             0,       coseno,          0,
+    posicion[0],      posicion[1], posicion[2], 1,
+  );
 }
