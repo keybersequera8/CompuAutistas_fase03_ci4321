@@ -236,7 +236,17 @@ let fPresionada = false;
 let vPresionada = false;
 let indiceColor = 0;
 // Activa o desactiva el emisor temporal de prueba y sus teclas P, B y O.
-const MODO_PRUEBA_PARTICULAS: boolean = false;
+const MODO_PRUEBA_PARTICULAS: boolean = true;
+// Usa una textura asimétrica en el emisor de prueba para comprobar UVs y orientación.
+const USAR_TEXTURA_ASIMETRICA_PRUEBA: boolean = false;
+// Ruta de la textura asimétrica opcional usada en la prueba de coordenadas UV.
+const RUTA_TEXTURA_PRUEBA_UV = '/texturas/diana.webp';
+
+// Colores cálidos para modo esférico y fríos para modo cilíndrico en la prueba visual.
+const COLOR_PRUEBA_ESFERICO_INICIAL: readonly [number, number, number, number] = [1.0, 0.85, 0.25, 0.95];
+const COLOR_PRUEBA_ESFERICO_FINAL: readonly [number, number, number, number] = [1.0, 0.25, 0.05, 0.0];
+const COLOR_PRUEBA_CILINDRICO_INICIAL: readonly [number, number, number, number] = [0.3, 0.85, 1.0, 0.95];
+const COLOR_PRUEBA_CILINDRICO_FINAL: readonly [number, number, number, number] = [0.05, 0.35, 1.0, 0.0];
 
 // Registra la tecla P para encender o apagar el emisor de prueba.
 let pPresionada = false;
@@ -273,13 +283,33 @@ function registrarTeclasPruebaParticulas(e: KeyboardEvent): void {
   }
 }
 
+// Asigna colores cálidos en modo esférico o fríos en cilíndrico para distinguirlos visualmente.
+function aplicarColorModoPrueba(emisor: EmisorParticulas): void {
+  if (emisor.obtenerModoBillboard() === 'esferico') {
+    emisor.configuracion.colorInicial = COLOR_PRUEBA_ESFERICO_INICIAL;
+    emisor.configuracion.colorFinal = COLOR_PRUEBA_ESFERICO_FINAL;
+  } else {
+    emisor.configuracion.colorInicial = COLOR_PRUEBA_CILINDRICO_INICIAL;
+    emisor.configuracion.colorFinal = COLOR_PRUEBA_CILINDRICO_FINAL;
+  }
+}
+
 // Crea el emisor de prueba temporal con parámetros visibles en todas las cámaras.
-function crearEmisorPrueba(): EmisorParticulas {
+function crearEmisorPrueba(gl: WebGL2RenderingContext): EmisorParticulas {
+  const texturaPrueba = USAR_TEXTURA_ASIMETRICA_PRUEBA
+    ? cargarTexturaDesdeURL(
+        gl,
+        RUTA_TEXTURA_PRUEBA_UV,
+        { ancho: 1, alto: 1, pixeles: new Uint8Array([255, 255, 255, 255]) },
+        'linear',
+      )
+    : null;
+
   const configuracion: ConfiguracionEmisor = {
     posicion: [0, 1.4, 0],
     modoBillboard: 'esferico',
     modoMezcla: 'alfa',
-    textura: null,
+    textura: texturaPrueba,
     maxParticulas: 160,
     tasaEmision: 35,
     duracionEmisor: null,
@@ -295,8 +325,8 @@ function crearEmisorPrueba(): EmisorParticulas {
       min: [-0.25, 0, -0.25],
       max: [0.25, 0.2, 0.25],
     },
-    colorInicial: [1.0, 0.85, 0.15, 0.95],
-    colorFinal: [1.0, 0.2, 0.05, 0.0],
+    colorInicial: COLOR_PRUEBA_ESFERICO_INICIAL,
+    colorFinal: COLOR_PRUEBA_ESFERICO_FINAL,
   };
   return new EmisorParticulas(configuracion);
 }
@@ -319,13 +349,14 @@ function sincronizarEmisorPrueba(
 
 // Crea y registra el emisor de prueba si MODO_PRUEBA_PARTICULAS está activo.
 function inicializarEmisorPrueba(
+  gl: WebGL2RenderingContext,
   sistemaParticulas: SistemaParticulas,
   escena: EscenaJuego,
 ): EmisorParticulas | null {
   if (!MODO_PRUEBA_PARTICULAS) {
     return null;
   }
-  const emisor = crearEmisorPrueba();
+  const emisor = crearEmisorPrueba(gl);
   sincronizarEmisorPrueba(escena, emisor);
   sistemaParticulas.agregarEmisor(emisor);
   return emisor;
@@ -368,12 +399,15 @@ function procesarTeclasPruebaParticulas(
     bPresionada = false;
   }
 
-  // Alterna el modo de billboard entre esférico y cilíndrico al pulsar O.
+  // Alterna el modo de billboard con O y actualiza su señal visual y registro.
   if (oPresionada) {
-    emisorPrueba.configuracion.modoBillboard =
-      emisorPrueba.configuracion.modoBillboard === 'esferico'
+    const modoSiguiente =
+      emisorPrueba.obtenerModoBillboard() === 'esferico'
         ? 'cilindrico_y'
         : 'esferico';
+    emisorPrueba.establecerModoBillboard(modoSiguiente);
+    aplicarColorModoPrueba(emisorPrueba);
+    console.info(`[Partículas prueba] Modo billboard: ${modoSiguiente}`);
     oPresionada = false;
   }
 }
@@ -899,7 +933,7 @@ for (let i = 0; i < 2; i++) {
   // Inicializa el sistema general de partículas listo para los emisores del juego.
   const sistemaParticulas = new SistemaParticulas(gl);
   // Registra aquí futuros emisores: estela del proyectil, impactos en objetivos y efectos del equipo.
-  const emisorPrueba = inicializarEmisorPrueba(sistemaParticulas, escena);
+  const emisorPrueba = inicializarEmisorPrueba(gl, sistemaParticulas, escena);
 
   // Inicializa el HUD ortográfico y lo sincroniza con cámara, fuerza y puntaje iniciales
   const hud = new InterfazHUD(gl);
