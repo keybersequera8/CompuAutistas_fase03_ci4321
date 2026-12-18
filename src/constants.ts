@@ -154,13 +154,13 @@ export const ESCALA_BARRA_FUERZA: readonly [number, number, number] = [0.65, 0.1
 // Dimensiones, escala y posición del suelo del escenario
 export const ANCHO_SUELO: number = 24;
 export const ALTO_SUELO: number = 0.2;
-export const LARGO_SUELO: number = 100;
+export const LARGO_SUELO: number = 36;
 export const ESCALA_SUELO: readonly [number, number, number] = [
   ANCHO_SUELO,
   ALTO_SUELO,
   LARGO_SUELO,
 ];
-export const POSICION_SUELO: readonly [number, number, number] = [0, -ALTO_SUELO / 2, -4];
+export const POSICION_SUELO: readonly [number, number, number] = [0, -ALTO_SUELO / 2, -10.5];
 
 // Offsets locales de mallas y pivotes jerárquicos del tanque
 export const OFFSET_MALLA_BASE_TANQUE: readonly [number, number, number] = [

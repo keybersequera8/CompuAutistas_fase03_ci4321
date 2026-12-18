@@ -6,6 +6,7 @@ import {
 import { NodoEscena, type GeometriaNodo } from './grafoEscena';
 import { generarEsfera } from './esfera';
 import { cargarTexturaDesdeURL } from './texturas';
+export { crearGeometria, crearPerfil };
 
 type Punto = [number, number, number];
 

@@ -52,9 +52,12 @@ import { Fantasma } from './fantasma';
 import { crearManos } from './manos';
 import { Titere } from './titere';
 import { Arbol } from './arbol';
+import { Vitrina } from './vitrina';
 import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
+import { Humo } from './humo';
+import { Lluvia } from './lluvia';
 import { cargarTexturaDesdeURL, generarTexturaArbusto } from './texturas';
 
 const MAX_DT = 0.1; // seconds
@@ -240,6 +243,8 @@ let cPresionada = false;
 let fPresionada = false;
 let vPresionada = false;
 let indiceColor = 0;
+let efectos = true;
+let humoActivo = true;
 
 // Actualiza el estado de las teclas WASD en la entrada del usuario
 function cambiarTeclaMovimiento(e: KeyboardEvent, activo: boolean): void {
@@ -262,6 +267,14 @@ function cambiarFlecha(e: KeyboardEvent, valor: boolean): void {
 
 function setupInput(): void {
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyZ' && !e.repeat &&
+        camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+      efectos = !efectos;
+    }
+    if (e.code === 'KeyX' && !e.repeat &&
+        camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+      humoActivo = !humoActivo;
+    }
     if (camara.manejarGiro(e.code, e.repeat)) {
       e.preventDefault();
       return;
@@ -515,10 +528,13 @@ function render(
   raizEscena: NodoEscena,
   hud: InterfazHUD,
   proyeccionPerspectiva: ReadonlyMat4,
+  vitrina: Vitrina,
   sol: Sol,
   skybox: Skybox,
   cieloNegro: WebGLTexture,
   billboards: SistemaBillboards,
+  humo: Humo,
+  lluvia: Lluvia,
 ): void {
   const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
 
@@ -539,7 +555,22 @@ function render(
   }
   ff.setViewMatrix(camara.obtenerMatrizVista());
   raizEscena.renderizar(gl, ff);
+
+  if (cenital) {
+    vitrina.dibujar(gl, ff, true);
+  }
+
   billboards.renderizar(gl, ff);
+
+  if (cenital) {
+    if (humoActivo) {
+      humo.renderizar(gl, ff);
+    }
+    if (efectos) {
+      lluvia.renderizar(gl, ff);
+    }
+    vitrina.dibujar(gl, ff, false);
+  }
   hud.renderizar(gl, ff, proyeccionPerspectiva);
 }
 
@@ -625,6 +656,7 @@ function run(canvas: HTMLCanvasElement): void {
   escena.tanque.nodoBase.agregarHijo(manos);
   const bombona = new Bombona(gl);
   escena.raizEscena.agregarHijo(bombona);
+  const humo = new Humo(gl, bombona.posicion);
   const fantasma = new Fantasma(gl);
   escena.raizEscena.agregarHijo(fantasma);
 
@@ -770,6 +802,8 @@ for (let i = 0; i < 2; i++) {
   setupState(gl, canvas);
   const proyeccionPerspectiva = setupScene(ff);
   setupInput();
+  const vitrina = new Vitrina(gl);
+  const lluvia = new Lluvia(gl, vitrina.aspersores);
   const sol = new Sol(gl);
   // Conservamos los colores que ya tenia el cielo
   const cielo = cargarTexturaDesdeURL(gl, null, {
@@ -867,12 +901,16 @@ for (let i = 0; i < 2; i++) {
       cenital, indiceColor
     );
 
+    humo.actualizar(tiempo.delta, cenital && humoActivo, camara.obtenerMatrizVista());
+    if (cenital && efectos) {
+      lluvia.actualizar(tiempo.delta, camara.obtenerMatrizVista());
+    }
     billboards.actualizar(camara.obtenerPosicionOjo());
     sol.actualizar(tiempo.total);
 
     render(
       gl, ff, escena.raizEscena, hud, proyeccionPerspectiva,
-      sol, skybox, cieloNegro, billboards
+      vitrina, sol, skybox, cieloNegro, billboards, humo, lluvia
     );
     requestAnimationFrame(frame);
   }
