@@ -389,3 +389,31 @@ export function generarTexturaTanqueNeutral(): DatosTexturaRGBA {
 
   return datos;
 }
+
+// Genera una textura WebGL2 circular blanca con degradado suave de alfa, lista para modular con ff.setColor.
+export function generarTexturaParticulaSuave(
+  gl: WebGL2RenderingContext,
+  tamaño: number = 64,
+): WebGLTexture {
+  // Inicializa píxeles blancos transparentes para evitar bordes oscuros al filtrar linealmente.
+  const fondoBlancoTransparente: ColorRGBA8 = [255, 255, 255, 0];
+  const datos = crearBuferRGBA(tamaño, tamaño, fondoBlancoTransparente);
+  const centro = (tamaño - 1) / 2;
+  const radio = Math.max(1, tamaño / 2 - 1);
+
+  // Calcula el degradado suave desde el centro opaco hasta el borde transparente.
+  for (let y = 0; y < tamaño; y++) {
+    for (let x = 0; x < tamaño; x++) {
+      const distanciaNormalizada = Math.hypot(x - centro, y - centro) / radio;
+      if (distanciaNormalizada < 1) {
+        const factor = 1 - distanciaNormalizada;
+        const suavizado = factor * factor * (3 - 2 * factor);
+        const alfa = Math.round(suavizado * 255);
+        pintarPixel(datos, x, y, [255, 255, 255, alfa]);
+      }
+    }
+  }
+
+  // Sube el búfer a WebGL2 con filtrado lineal y envoltura CLAMP_TO_EDGE.
+  return cargarTexturaDesdeURL(gl, null, datos, 'linear');
+}
