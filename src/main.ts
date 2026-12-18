@@ -58,9 +58,10 @@ import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
 import { cargarTexturaDesdeURL, generarTexturaArbusto } from './texturas';
-// Importa el sistema de partículas, el emisor, el efecto de impacto y su configuración.
+// Importa el sistema de partículas, emisor, estela, efecto de impacto y configuración.
 import { EfectoImpacto } from './efectoImpacto';
 import { EmisorParticulas } from './emisorParticulas';
+import { EstelaProyectil } from './estelaProyectil';
 import type { ConfiguracionEmisor } from './particulasTipos';
 import { SistemaParticulas } from './sistemaParticulas';
 
@@ -625,6 +626,7 @@ function update(
   hud: InterfazHUD,
   sistemaParticulas: SistemaParticulas,
   efectoImpacto: EfectoImpacto,
+  estelaProyectil: EstelaProyectil,
   emisorPrueba: EmisorParticulas | null,
 ): void {
   // Extrae el delta de tiempo en segundos para los cálculos cinemáticos
@@ -647,6 +649,8 @@ function update(
   if (disparoPendiente) {
     if (proyectil.estado === 'disponible') {
       proyectil.disparar(matrizPunta, state.fuerza);
+      // Activa la estela de humo en la boca del cañón al disparar.
+      estelaProyectil.activar(proyectil.posicion);
     }
     disparoPendiente = false;
   }
@@ -711,7 +715,10 @@ function update(
   }
 
   sincronizarEmisorPrueba(escena, emisorPrueba);
-  // Actualiza aquí futuros emisores de estela e impactos antes de simular el sistema.
+  // Actualiza la posición de la estela mientras el proyectil sigue en vuelo.
+  if (proyectil.estado === 'en_vuelo') {
+    estelaProyectil.actualizarPosicion(proyectil.posicion);
+  }
   sistemaParticulas.actualizar(dt);
 }
 
@@ -959,6 +966,8 @@ for (let i = 0; i < 2; i++) {
   const sistemaParticulas = new SistemaParticulas(gl);
   // Crea el efecto de impacto y registra sus emisores en el sistema de partículas.
   const efectoImpacto = new EfectoImpacto(gl, sistemaParticulas);
+  // Crea la estela del proyectil y registra su emisor en el sistema.
+  const estelaProyectil = new EstelaProyectil(sistemaParticulas);
   // Registra aquí futuros emisores: estela del proyectil, impactos en objetivos y efectos del equipo.
   const emisorPrueba = inicializarEmisorPrueba(sistemaParticulas, escena);
 
@@ -1008,7 +1017,7 @@ for (let i = 0; i < 2; i++) {
         [x, 1.35, z], [2.2, 2.7, 1.4]
       );
     }
-    update(tiempo, escena, hud, sistemaParticulas, efectoImpacto, emisorPrueba);
+    update(tiempo, escena, hud, sistemaParticulas, efectoImpacto, estelaProyectil, emisorPrueba);
     actualizarAspecto(
       camara.obtenerEstadoHUD().tipo === TipoCamara.TerceraPersona,
       cenital, indiceColor
