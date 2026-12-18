@@ -52,9 +52,11 @@ export interface ConfiguracionEmisor {
   posicion: ReadonlyVec3;
   // Estrategia de orientación frente a la cámara para las partículas.
   modoBillboard: ModoBillboard;
+  // Proporción alto sobre ancho del sprite; por defecto es 1 para partículas cuadradas.
+  relacionAspecto?: number;
   // Tipo de mezcla de transparencia usada al dibujar las partículas.
   modoMezcla: ModoMezcla;
-  // Textura WebGL opcional aplicada al quad; null usa color sólido.
+  // Textura WebGL opcional aplicada al quad; null usa la textura circular suave por defecto.
   textura: WebGLTexture | null;
   // Cantidad máxima de partículas activas simultáneamente en el emisor.
   maxParticulas: number;

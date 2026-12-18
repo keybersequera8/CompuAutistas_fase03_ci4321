@@ -1,7 +1,7 @@
 // src/emisorParticulas.ts: emisor de partículas en CPU con Object Pooling, emisión continua, ráfagas y control de ciclo.
 
 import { vec3, type ReadonlyVec3 } from 'gl-matrix';
-import type { ConfiguracionEmisor, Particula } from './particulasTipos';
+import type { ConfiguracionEmisor, ModoBillboard, Particula } from './particulasTipos';
 
 // Longitud mínima para normalizar vectores sin dividir por cero.
 const UMBRAL_EJE = 1e-6;
@@ -48,7 +48,14 @@ export class EmisorParticulas {
 
   // Pre-reserva el pool fijo de partículas y prepara los ejes del cono de emisión.
   constructor(configuracion: ConfiguracionEmisor) {
-    this.configuracion = configuracion;
+    // Copia la configuración con relación de aspecto 1 por defecto para evitar mutaciones externas.
+    const relacion = configuracion.relacionAspecto;
+    const relacionAspecto =
+      relacion !== undefined && Number.isFinite(relacion) && relacion > 0 ? relacion : 1;
+    this.configuracion = {
+      ...configuracion,
+      relacionAspecto,
+    };
     this.posicion = vec3.fromValues(
       configuracion.posicion[0],
       configuracion.posicion[1],
@@ -97,6 +104,16 @@ export class EmisorParticulas {
   // Copia la nueva posición de origen para futuras partículas sin afectar las ya emitidas.
   public establecerPosicion(posicion: ReadonlyVec3): void {
     vec3.set(this.posicion, posicion[0], posicion[1], posicion[2]);
+  }
+
+  // Devuelve el modo de billboard actual usado por las partículas del emisor.
+  public obtenerModoBillboard(): ModoBillboard {
+    return this.configuracion.modoBillboard;
+  }
+
+  // Cambia el modo de billboard del emisor entre orientación esférica y cilíndrica.
+  public establecerModoBillboard(modo: ModoBillboard): void {
+    this.configuracion.modoBillboard = modo;
   }
 
   // Reanuda la emisión continua limpiando el acumulador para evitar saltos bruscos.
