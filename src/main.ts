@@ -235,6 +235,9 @@ let cPresionada = false;
 let fPresionada = false;
 let vPresionada = false;
 let indiceColor = 0;
+// Activa o desactiva el emisor temporal de prueba y sus teclas P, B y O.
+const MODO_PRUEBA_PARTICULAS: boolean = false;
+
 // Registra la tecla P para encender o apagar el emisor de prueba.
 let pPresionada = false;
 // Registra la tecla B para disparar una ráfaga puntual de prueba.
@@ -248,6 +251,27 @@ const OFFSET_RAFAGA_FRENTE_TANQUE: readonly [number, number, number] = [0, 0.9, 
 const posicionEmisorPrueba = vec3.create();
 const posicionRafagaPrueba = vec3.create();
 const direccionRafagaPrueba = vec3.create();
+
+// Limpia las banderas pendientes del modo de prueba de partículas.
+function limpiarTeclasPruebaParticulas(): void {
+  pPresionada = false;
+  bPresionada = false;
+  oPresionada = false;
+}
+
+// Registra las teclas P, B y O solo cuando el modo de prueba está activo.
+function registrarTeclasPruebaParticulas(e: KeyboardEvent): void {
+  if (!MODO_PRUEBA_PARTICULAS || e.repeat) {
+    return;
+  }
+  if (e.code === 'KeyP') {
+    pPresionada = true;
+  } else if (e.code === 'KeyB') {
+    bPresionada = true;
+  } else if (e.code === 'KeyO') {
+    oPresionada = true;
+  }
+}
 
 // Crea el emisor de prueba temporal con parámetros visibles en todas las cámaras.
 function crearEmisorPrueba(): EmisorParticulas {
@@ -275,6 +299,83 @@ function crearEmisorPrueba(): EmisorParticulas {
     colorFinal: [1.0, 0.2, 0.05, 0.0],
   };
   return new EmisorParticulas(configuracion);
+}
+
+// Sincroniza la posición del emisor de prueba sobre el tanque si está activo.
+function sincronizarEmisorPrueba(
+  escena: EscenaJuego,
+  emisorPrueba: EmisorParticulas | null,
+): void {
+  if (!MODO_PRUEBA_PARTICULAS || emisorPrueba === null) {
+    return;
+  }
+  vec3.transformMat4(
+    posicionEmisorPrueba,
+    OFFSET_EMISOR_PRUEBA,
+    escena.tanque.nodoBase.matrizMundo,
+  );
+  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+}
+
+// Crea y registra el emisor de prueba si MODO_PRUEBA_PARTICULAS está activo.
+function inicializarEmisorPrueba(
+  sistemaParticulas: SistemaParticulas,
+  escena: EscenaJuego,
+): EmisorParticulas | null {
+  if (!MODO_PRUEBA_PARTICULAS) {
+    return null;
+  }
+  const emisor = crearEmisorPrueba();
+  sincronizarEmisorPrueba(escena, emisor);
+  sistemaParticulas.agregarEmisor(emisor);
+  return emisor;
+}
+
+// Procesa las teclas P, B y O para probar el emisor temporal.
+function procesarTeclasPruebaParticulas(
+  escena: EscenaJuego,
+  emisorPrueba: EmisorParticulas | null,
+): void {
+  if (!MODO_PRUEBA_PARTICULAS || emisorPrueba === null) {
+    limpiarTeclasPruebaParticulas();
+    return;
+  }
+
+  // Alterna el encendido del emisor continuo de prueba al pulsar P.
+  if (pPresionada) {
+    if (emisorPrueba.encendido) {
+      emisorPrueba.apagar();
+    } else {
+      emisorPrueba.encender();
+    }
+    pPresionada = false;
+  }
+
+  // Dispara una ráfaga frente al tanque al pulsar B, incluso apagado.
+  if (bPresionada) {
+    const matrizBase = escena.tanque.nodoBase.matrizMundo;
+    vec3.transformMat4(posicionRafagaPrueba, OFFSET_RAFAGA_FRENTE_TANQUE, matrizBase);
+    vec3.set(
+      direccionRafagaPrueba,
+      -matrizBase[8],
+      -matrizBase[9] + 0.5,
+      -matrizBase[10],
+    );
+    emisorPrueba.emitirRafaga(30, {
+      posicion: posicionRafagaPrueba,
+      direccion: direccionRafagaPrueba,
+    });
+    bPresionada = false;
+  }
+
+  // Alterna el modo de billboard entre esférico y cilíndrico al pulsar O.
+  if (oPresionada) {
+    emisorPrueba.configuracion.modoBillboard =
+      emisorPrueba.configuracion.modoBillboard === 'esferico'
+        ? 'cilindrico_y'
+        : 'esferico';
+    oPresionada = false;
+  }
 }
 
 // Actualiza el estado de las teclas WASD en la entrada del usuario
@@ -323,15 +424,7 @@ function setupInput(): void {
     if (e.code === 'KeyV' && !e.repeat) {
       vPresionada = true;
     }
-    if (e.code === 'KeyP' && !e.repeat) {
-      pPresionada = true;
-    }
-    if (e.code === 'KeyB' && !e.repeat) {
-      bPresionada = true;
-    }
-    if (e.code === 'KeyO' && !e.repeat) {
-      oPresionada = true;
-    }
+    registrarTeclasPruebaParticulas(e);
 
     // Cambiamos el nivel de fuerza
     if (e.code === 'Digit1') state.fuerza = 1;
@@ -355,7 +448,7 @@ function actualizarVisibilidadProyectil(escena: EscenaJuego): void {
 function processInput(
   escena: EscenaJuego,
   sistemaParticulas: SistemaParticulas,
-  emisorPrueba: EmisorParticulas,
+  emisorPrueba: EmisorParticulas | null,
 ): void {
   // Reiniciamos el tanque y devuelve el proyectil al tubo con R
   if (rPresionada) {
@@ -366,20 +459,13 @@ function processInput(
     disparoPendiente = false;
     fPresionada = false;
     vPresionada = false;
-    pPresionada = false;
-    bPresionada = false;
-    oPresionada = false;
+    limpiarTeclasPruebaParticulas();
     indiceColor = 0;  
 
     escena.tanque.reiniciar();
     escena.raizEscena.actualizarMatricesMundo();
     sistemaParticulas.reiniciarTodos();
-    vec3.transformMat4(
-      posicionEmisorPrueba,
-      OFFSET_EMISOR_PRUEBA,
-      escena.tanque.nodoBase.matrizMundo,
-    );
-    emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+    sincronizarEmisorPrueba(escena, emisorPrueba);
 
     const matrizPunta = escena.tanque.nodoPuntaCañon.matrizMundo;
     proyectil.reiniciar(matrizPunta);
@@ -422,41 +508,7 @@ function processInput(
     vPresionada = false;
   }
 
-  // Alterna el encendido del emisor continuo de prueba al pulsar P.
-  if (pPresionada) {
-    if (emisorPrueba.encendido) {
-      emisorPrueba.apagar();
-    } else {
-      emisorPrueba.encender();
-    }
-    pPresionada = false;
-  }
-
-  // Dispara una ráfaga frente al tanque al pulsar B, incluso apagado.
-  if (bPresionada) {
-    const matrizBase = escena.tanque.nodoBase.matrizMundo;
-    vec3.transformMat4(posicionRafagaPrueba, OFFSET_RAFAGA_FRENTE_TANQUE, matrizBase);
-    vec3.set(
-      direccionRafagaPrueba,
-      -matrizBase[8],
-      -matrizBase[9] + 0.5,
-      -matrizBase[10],
-    );
-    emisorPrueba.emitirRafaga(30, {
-      posicion: posicionRafagaPrueba,
-      direccion: direccionRafagaPrueba,
-    });
-    bPresionada = false;
-  }
-
-  // Alterna el modo de billboard entre esférico y cilíndrico al pulsar O.
-  if (oPresionada) {
-    emisorPrueba.configuracion.modoBillboard =
-      emisorPrueba.configuracion.modoBillboard === 'esferico'
-        ? 'cilindrico_y'
-        : 'esferico';
-    oPresionada = false;
-  }
+  procesarTeclasPruebaParticulas(escena, emisorPrueba);
 }
 
 // EscenaJuego agrupa los nodos del grafo de escena necesarios para actualizar y dibujar el juego
@@ -523,7 +575,7 @@ function update(
   escena: EscenaJuego,
   hud: InterfazHUD,
   sistemaParticulas: SistemaParticulas,
-  emisorPrueba: EmisorParticulas,
+  emisorPrueba: EmisorParticulas | null,
 ): void {
   // Extrae el delta de tiempo en segundos para los cálculos cinemáticos
   const dt = t.delta;
@@ -599,13 +651,8 @@ function update(
     escena.nodosObjetivos[i].visible = objetivos[i].activo;
   }
 
-  // Sincroniza el emisor de prueba sobre el tanque y actualiza las partículas.
-  vec3.transformMat4(
-    posicionEmisorPrueba,
-    OFFSET_EMISOR_PRUEBA,
-    escena.tanque.nodoBase.matrizMundo,
-  );
-  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+  sincronizarEmisorPrueba(escena, emisorPrueba);
+  // Actualiza aquí futuros emisores de estela e impactos antes de simular el sistema.
   sistemaParticulas.actualizar(dt);
 }
 
@@ -849,16 +896,10 @@ for (let i = 0; i < 2; i++) {
     gl, BILLBOARDS_ESCENA, arbusto
   );
 
-  // Inicializa el sistema de partículas y registra el emisor de prueba temporal.
+  // Inicializa el sistema general de partículas listo para los emisores del juego.
   const sistemaParticulas = new SistemaParticulas(gl);
-  const emisorPrueba = crearEmisorPrueba();
-  vec3.transformMat4(
-    posicionEmisorPrueba,
-    OFFSET_EMISOR_PRUEBA,
-    escena.tanque.nodoBase.matrizMundo,
-  );
-  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
-  sistemaParticulas.agregarEmisor(emisorPrueba);
+  // Registra aquí futuros emisores: estela del proyectil, impactos en objetivos y efectos del equipo.
+  const emisorPrueba = inicializarEmisorPrueba(sistemaParticulas, escena);
 
   // Inicializa el HUD ortográfico y lo sincroniza con cámara, fuerza y puntaje iniciales
   const hud = new InterfazHUD(gl);
