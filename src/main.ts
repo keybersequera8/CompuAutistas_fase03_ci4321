@@ -23,6 +23,7 @@ import {
   COLOR_OBJETIVO,
   RADIO_OBJETIVO,
   PUNTOS_POR_OBJETIVO,
+  GRAVEDAD,
 } from './constants';
 
 // Importa el generador de mallas esféricas y la clase Proyectil
@@ -56,6 +57,10 @@ import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
 import { cargarTexturaDesdeURL, generarTexturaArbusto } from './texturas';
+// Importa el sistema de partículas, el emisor y su configuración.
+import { EmisorParticulas } from './emisorParticulas';
+import type { ConfiguracionEmisor } from './particulasTipos';
+import { SistemaParticulas } from './sistemaParticulas';
 
 const MAX_DT = 0.1; // seconds
 
@@ -230,6 +235,47 @@ let cPresionada = false;
 let fPresionada = false;
 let vPresionada = false;
 let indiceColor = 0;
+// Registra la tecla P para encender o apagar el emisor de prueba.
+let pPresionada = false;
+// Registra la tecla B para disparar una ráfaga puntual de prueba.
+let bPresionada = false;
+// Registra la tecla O para alternar el modo de billboard de prueba.
+let oPresionada = false;
+
+// Offsets locales y vectores reutilizables para posicionar el emisor y sus ráfagas.
+const OFFSET_EMISOR_PRUEBA: readonly [number, number, number] = [0, 1.4, 0];
+const OFFSET_RAFAGA_FRENTE_TANQUE: readonly [number, number, number] = [0, 0.9, -2.0];
+const posicionEmisorPrueba = vec3.create();
+const posicionRafagaPrueba = vec3.create();
+const direccionRafagaPrueba = vec3.create();
+
+// Crea el emisor de prueba temporal con parámetros visibles en todas las cámaras.
+function crearEmisorPrueba(): EmisorParticulas {
+  const configuracion: ConfiguracionEmisor = {
+    posicion: [0, 1.4, 0],
+    modoBillboard: 'esferico',
+    modoMezcla: 'alfa',
+    textura: null,
+    maxParticulas: 160,
+    tasaEmision: 35,
+    duracionEmisor: null,
+    activo: false,
+    gravedad: GRAVEDAD * 0.25,
+    rangoVelocidad: {
+      min: [-1.4, 2.2, -1.4],
+      max: [1.4, 4.2, 1.4],
+    },
+    rangoTamaño: { min: 0.35, max: 0.7 },
+    rangoTiempoVida: { min: 1.0, max: 1.8 },
+    rangoDispersion: {
+      min: [-0.25, 0, -0.25],
+      max: [0.25, 0.2, 0.25],
+    },
+    colorInicial: [1.0, 0.85, 0.15, 0.95],
+    colorFinal: [1.0, 0.2, 0.05, 0.0],
+  };
+  return new EmisorParticulas(configuracion);
+}
 
 // Actualiza el estado de las teclas WASD en la entrada del usuario
 function cambiarTeclaMovimiento(e: KeyboardEvent, activo: boolean): void {
@@ -277,6 +323,15 @@ function setupInput(): void {
     if (e.code === 'KeyV' && !e.repeat) {
       vPresionada = true;
     }
+    if (e.code === 'KeyP' && !e.repeat) {
+      pPresionada = true;
+    }
+    if (e.code === 'KeyB' && !e.repeat) {
+      bPresionada = true;
+    }
+    if (e.code === 'KeyO' && !e.repeat) {
+      oPresionada = true;
+    }
 
     // Cambiamos el nivel de fuerza
     if (e.code === 'Digit1') state.fuerza = 1;
@@ -296,8 +351,12 @@ function actualizarVisibilidadProyectil(escena: EscenaJuego): void {
   escena.nodoProyectil.visible = !(enPrimeraPersona && proyectil.estado === 'disponible');
 }
 
-// Procesa reinicio con R, cambio de cámara con C y fuerza con F
-function processInput(escena: EscenaJuego): void {
+// Procesa reinicio con R, cambio de cámara con C, fuerza con F y controles de partículas
+function processInput(
+  escena: EscenaJuego,
+  sistemaParticulas: SistemaParticulas,
+  emisorPrueba: EmisorParticulas,
+): void {
   // Reiniciamos el tanque y devuelve el proyectil al tubo con R
   if (rPresionada) {
     // Restablece fuerza, puntaje, pendientes y reinicia el tanque y sus matrices
@@ -307,10 +366,20 @@ function processInput(escena: EscenaJuego): void {
     disparoPendiente = false;
     fPresionada = false;
     vPresionada = false;
+    pPresionada = false;
+    bPresionada = false;
+    oPresionada = false;
     indiceColor = 0;  
 
     escena.tanque.reiniciar();
     escena.raizEscena.actualizarMatricesMundo();
+    sistemaParticulas.reiniciarTodos();
+    vec3.transformMat4(
+      posicionEmisorPrueba,
+      OFFSET_EMISOR_PRUEBA,
+      escena.tanque.nodoBase.matrizMundo,
+    );
+    emisorPrueba.establecerPosicion(posicionEmisorPrueba);
 
     const matrizPunta = escena.tanque.nodoPuntaCañon.matrizMundo;
     proyectil.reiniciar(matrizPunta);
@@ -351,6 +420,42 @@ function processInput(escena: EscenaJuego): void {
   if (vPresionada) {
     indiceColor = (indiceColor + 1) % PALETA_COLORES_TANQUE.length;
     vPresionada = false;
+  }
+
+  // Alterna el encendido del emisor continuo de prueba al pulsar P.
+  if (pPresionada) {
+    if (emisorPrueba.encendido) {
+      emisorPrueba.apagar();
+    } else {
+      emisorPrueba.encender();
+    }
+    pPresionada = false;
+  }
+
+  // Dispara una ráfaga frente al tanque al pulsar B, incluso apagado.
+  if (bPresionada) {
+    const matrizBase = escena.tanque.nodoBase.matrizMundo;
+    vec3.transformMat4(posicionRafagaPrueba, OFFSET_RAFAGA_FRENTE_TANQUE, matrizBase);
+    vec3.set(
+      direccionRafagaPrueba,
+      -matrizBase[8],
+      -matrizBase[9] + 0.5,
+      -matrizBase[10],
+    );
+    emisorPrueba.emitirRafaga(30, {
+      posicion: posicionRafagaPrueba,
+      direccion: direccionRafagaPrueba,
+    });
+    bPresionada = false;
+  }
+
+  // Alterna el modo de billboard entre esférico y cilíndrico al pulsar O.
+  if (oPresionada) {
+    emisorPrueba.configuracion.modoBillboard =
+      emisorPrueba.configuracion.modoBillboard === 'esferico'
+        ? 'cilindrico_y'
+        : 'esferico';
+    oPresionada = false;
   }
 }
 
@@ -412,8 +517,14 @@ function crearEscena(
   return { raizEscena, tanque, nodoProyectil, nodosObjetivos };
 }
 
-// Actualiza tanque, cañón, proyectil, objetivos, HUD y matrices del grafo en CPU
-function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
+// Actualiza tanque, cañón, proyectil, objetivos, partículas, HUD y matrices del grafo en CPU
+function update(
+  t: Tiempo,
+  escena: EscenaJuego,
+  hud: InterfazHUD,
+  sistemaParticulas: SistemaParticulas,
+  emisorPrueba: EmisorParticulas,
+): void {
   // Extrae el delta de tiempo en segundos para los cálculos cinemáticos
   const dt = t.delta;
 
@@ -487,6 +598,15 @@ function update(t: Tiempo, escena: EscenaJuego, hud: InterfazHUD): void {
   for (let i = 0; i < objetivos.length; i++) {
     escena.nodosObjetivos[i].visible = objetivos[i].activo;
   }
+
+  // Sincroniza el emisor de prueba sobre el tanque y actualiza las partículas.
+  vec3.transformMat4(
+    posicionEmisorPrueba,
+    OFFSET_EMISOR_PRUEBA,
+    escena.tanque.nodoBase.matrizMundo,
+  );
+  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+  sistemaParticulas.actualizar(dt);
 }
 
 // Limpia los buffers, aplica la vista actual y dibuja el grafo 3D y el HUD 2D
@@ -500,6 +620,7 @@ function render(
   skybox: Skybox,
   cieloNegro: WebGLTexture,
   billboards: SistemaBillboards,
+  sistemaParticulas: SistemaParticulas,
 ): void {
   const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
 
@@ -521,6 +642,13 @@ function render(
   ff.setViewMatrix(camara.obtenerMatrizVista());
   raizEscena.renderizar(gl, ff);
   billboards.renderizar(gl, ff);
+  // Dibuja el sistema de partículas tras los billboards y antes del HUD.
+  sistemaParticulas.renderizar(
+    gl,
+    ff,
+    camara.obtenerMatrizVista(),
+    camara.obtenerPosicionOjo(),
+  );
   hud.renderizar(gl, ff, proyeccionPerspectiva);
 }
 
@@ -721,6 +849,17 @@ for (let i = 0; i < 2; i++) {
     gl, BILLBOARDS_ESCENA, arbusto
   );
 
+  // Inicializa el sistema de partículas y registra el emisor de prueba temporal.
+  const sistemaParticulas = new SistemaParticulas(gl);
+  const emisorPrueba = crearEmisorPrueba();
+  vec3.transformMat4(
+    posicionEmisorPrueba,
+    OFFSET_EMISOR_PRUEBA,
+    escena.tanque.nodoBase.matrizMundo,
+  );
+  emisorPrueba.establecerPosicion(posicionEmisorPrueba);
+  sistemaParticulas.agregarEmisor(emisorPrueba);
+
   // Inicializa el HUD ortográfico y lo sincroniza con cámara, fuerza y puntaje iniciales
   const hud = new InterfazHUD(gl);
   hud.actualizar(camara.obtenerEstadoHUD());
@@ -738,7 +877,7 @@ for (let i = 0; i < 2; i++) {
       tiempo.actualizar(now, MAX_DT);
     }
 
-    processInput(escena);
+    processInput(escena, sistemaParticulas, emisorPrueba);
     const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
     manos.visible = !cenital;
     titere.actualizar(cenital);
@@ -767,7 +906,7 @@ for (let i = 0; i < 2; i++) {
         [x, 1.35, z], [2.2, 2.7, 1.4]
       );
     }
-    update(tiempo, escena, hud);
+    update(tiempo, escena, hud, sistemaParticulas, emisorPrueba);
     actualizarAspecto(
       camara.obtenerEstadoHUD().tipo === TipoCamara.TerceraPersona,
       cenital, indiceColor
@@ -778,7 +917,7 @@ for (let i = 0; i < 2; i++) {
 
     render(
       gl, ff, escena.raizEscena, hud, proyeccionPerspectiva,
-      sol, skybox, cieloNegro, billboards
+      sol, skybox, cieloNegro, billboards, sistemaParticulas
     );
     requestAnimationFrame(frame);
   }
