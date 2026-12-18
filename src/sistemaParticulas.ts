@@ -1,6 +1,6 @@
 // src/sistemaParticulas.ts: coordinador y renderizador de emisores de partículas en WebGL2 usando FixedFunction.
 
-import type { ReadonlyMat4, ReadonlyVec3 } from 'gl-matrix';
+import { mat4, type ReadonlyMat4, type ReadonlyVec3 } from 'gl-matrix';
 import {
   crearGeometriaQuadParticula,
   crearMatrizBillboardCilindrico,
@@ -26,6 +26,7 @@ interface ParticulaOrdenable {
   particula: Particula;
   distanciaCuadrada: number;
   modoBillboard: ModoBillboard;
+  relacionAspecto: number;
   modoMezcla: ModoMezcla;
   textura: WebGLTexture;
 }
@@ -35,12 +36,14 @@ export class SistemaParticulas {
   private readonly geometriaQuad: GeometriaNodo;
   private readonly texturaBase: WebGLTexture;
   private readonly emisores: EmisorParticulas[];
+  private readonly matrizModeloTemp: mat4;
 
-  // Crea una sola vez el quad centrado compartido y la textura base procedural.
+  // Crea una vez el quad compartido, la textura base y la matriz reutilizable.
   constructor(gl: WebGL2RenderingContext) {
     this.geometriaQuad = crearGeometriaQuadParticula(gl);
     this.texturaBase = generarTexturaParticulaSuave(gl);
     this.emisores = [];
+    this.matrizModeloTemp = mat4.create();
   }
 
   // Devuelve la textura circular suave generada por defecto para los emisores.
@@ -84,10 +87,12 @@ export class SistemaParticulas {
     matrizVista: ReadonlyMat4,
     posicionCamara: ReadonlyVec3,
   ): void {
+    // Guarda el estado previo de iluminación para restaurarlo exactamente al terminar.
+    const iluminacionPrevia = ff.isEnabled(LIGHTING);
     const listaOrdenada = this.recolectarParticulasActivas(posicionCamara);
 
     if (listaOrdenada.length === 0) {
-      this.restaurarEstado(gl, ff);
+      this.restaurarEstado(gl, ff, iluminacionPrevia);
       return;
     }
 
@@ -119,17 +124,34 @@ export class SistemaParticulas {
         texturaActual = elemento.textura;
       }
 
-      const matrizModelo =
-        elemento.modoBillboard === 'esferico'
-          ? crearMatrizBillboardEsferico(particula.posicion, particula.tamaño, matrizVista)
-          : crearMatrizBillboardCilindrico(particula.posicion, particula.tamaño, posicionCamara);
+      // Escala el quad respetando la proporción del emisor y reutiliza la matriz modelo.
+      const ancho = particula.tamaño;
+      const alto = ancho * elemento.relacionAspecto;
 
-      ff.setModelMatrix(matrizModelo);
+      if (elemento.modoBillboard === 'esferico') {
+        crearMatrizBillboardEsferico(
+          particula.posicion,
+          ancho,
+          matrizVista,
+          alto,
+          this.matrizModeloTemp,
+        );
+      } else {
+        crearMatrizBillboardCilindrico(
+          particula.posicion,
+          ancho,
+          posicionCamara,
+          alto,
+          this.matrizModeloTemp,
+        );
+      }
+
+      ff.setModelMatrix(this.matrizModeloTemp);
       ff.setColor(particula.color);
       ff.drawElements(gl.TRIANGLES, this.geometriaQuad.numIndices, gl.UNSIGNED_SHORT, 0);
     }
 
-    this.restaurarEstado(gl, ff);
+    this.restaurarEstado(gl, ff, iluminacionPrevia);
   }
 
   // Recolecta las partículas visibles con su distancia al cuadrado respecto a la cámara.
@@ -142,6 +164,8 @@ export class SistemaParticulas {
     for (let e = 0; e < this.emisores.length; e++) {
       const emisor = this.emisores[e];
       const configuracion = emisor.configuracion;
+      const modoBillboard = emisor.obtenerModoBillboard();
+      const relacionAspecto = configuracion.relacionAspecto ?? 1;
       const textura = configuracion.textura ?? this.texturaBase;
       const particulas = emisor.obtenerParticulas();
 
@@ -158,7 +182,8 @@ export class SistemaParticulas {
         lista.push({
           particula,
           distanciaCuadrada: dx * dx + dy * dy + dz * dz,
-          modoBillboard: configuracion.modoBillboard,
+          modoBillboard,
+          relacionAspecto,
           modoMezcla: configuracion.modoMezcla,
           textura,
         });
@@ -177,14 +202,22 @@ export class SistemaParticulas {
     }
   }
 
-  // Restaura los estados de WebGL y FixedFunction al finalizar el pase de partículas.
-  private restaurarEstado(gl: WebGL2RenderingContext, ff: FixedFunction): void {
+  // Restaura los estados de WebGL, FixedFunction e iluminación previa tras dibujar partículas.
+  private restaurarEstado(
+    gl: WebGL2RenderingContext,
+    ff: FixedFunction,
+    iluminacionPrevia: boolean,
+  ): void {
     gl.bindVertexArray(null);
     gl.depthMask(true);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
     ff.setColor(COLOR_BLANCO_NEUTRO);
     ff.disable(TEXTURE_2D);
-    ff.enable(LIGHTING);
+    if (iluminacionPrevia) {
+      ff.enable(LIGHTING);
+    } else {
+      ff.disable(LIGHTING);
+    }
   }
 }
