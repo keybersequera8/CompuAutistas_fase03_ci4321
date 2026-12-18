@@ -25,6 +25,40 @@ export function colisionanEsferas(
     return magnitudCuadrada < sumaRadios * sumaRadios;
 }
 
+// Calcula el punto de impacto y la normal unitaria sobre el objetivo, escribiendo ambos en los vectores de salida.
+export function calcularContactoEsferas(
+    posProyectil: vec3,
+    centroObjetivo: vec3,
+    radioObjetivo: number,
+    puntoSalida: vec3,
+    normalSalida: vec3
+): void {
+    // Obtiene el vector desde el centro del objetivo hacia el proyectil
+    const dx = posProyectil[0] - centroObjetivo[0];
+    const dy = posProyectil[1] - centroObjetivo[1];
+    const dz = posProyectil[2] - centroObjetivo[2];
+
+    // Calcula la distancia entre ambos centros para normalizar la dirección
+    const distancia = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+    // Usa el eje Y positivo como respaldo si los centros coinciden, evitando división por cero
+    const umbralDistancia = 1e-6;
+    if (distancia > umbralDistancia) {
+        normalSalida[0] = dx / distancia;
+        normalSalida[1] = dy / distancia;
+        normalSalida[2] = dz / distancia;
+    } else {
+        normalSalida[0] = 0;
+        normalSalida[1] = 1;
+        normalSalida[2] = 0;
+    }
+
+    // Proyecta el punto de impacto sobre la superficie usando la normal y el radio
+    puntoSalida[0] = centroObjetivo[0] + normalSalida[0] * radioObjetivo;
+    puntoSalida[1] = centroObjetivo[1] + normalSalida[1] * radioObjetivo;
+    puntoSalida[2] = centroObjetivo[2] + normalSalida[2] * radioObjetivo;
+}
+
 // Verifica y retorna verdadero si la coordenada vertical toca o cruza el suelo
 export function colisionaConSuelo(posicion: vec3): boolean {
     // Comprueba si la altura en Y es menor o igual a cero
