@@ -1,22 +1,38 @@
 import { crearGeometria, crearPerfil } from './arbol';
 import { CUBE_INDICES, CUBE_VERTICES, ESCALA_SUELO, POSICION_SUELO } from './constants';
 import { NodoEscena, type GeometriaNodo } from './grafoEscena';
-import { LIGHTING, type FixedFunction } from './vendor/ff/ff';
+import { LIGHTING, TEXTURE_UNIT, type FixedFunction } from './vendor/ff/ff';
+import { cargarTexturaDesdeURL } from './texturas';
 
 type Punto = [number, number, number];
 
-// Dejamos los lados y la base del cubo y dividimos la cara de arriba para que los focos tambien iluminen el centro del piso
+// Dividimos el piso para que los focos lo iluminen bien
 function crearPiso(gl: WebGL2RenderingContext) {
   const vertices: number[] = [];
   const indices = Array.from(CUBE_INDICES);
   indices.splice(24, 6);
 
+  const [ancho, grosor, largo] = ESCALA_SUELO;
+
+  // Usamos una franja de la textura para los lados
   for (let i = 0; i < CUBE_VERTICES.length; i += 6) {
-    vertices.push(...CUBE_VERTICES.slice(i, i + 6), 0, 0);
+    const [x, y, z, nx, , nz] = CUBE_VERTICES.slice(i, i + 6);
+
+    let u = x + 0.5;
+    let v = 0.5 - z;
+    const borde = (0.5 - y) * grosor;
+
+    if (nx !== 0) {
+      u -= nx * borde / ancho;
+    } else if (nz !== 0) {
+      v += nz * borde / largo;
+    }
+
+    vertices.push(...CUBE_VERTICES.slice(i, i + 6), u, v);
   }
 
-  const columnas = ESCALA_SUELO[0] * 2;
-  const filas = ESCALA_SUELO[2] * 2;
+  const columnas = ancho * 2;
+  const filas = largo * 2;
 
   for (let j = 0; j <= filas; j++) {
     for (let i = 0; i <= columnas; i++) {
@@ -24,7 +40,7 @@ function crearPiso(gl: WebGL2RenderingContext) {
 
       vertices.push(
         i / columnas - 0.5, 0.5, j / filas - 0.5,
-        0, 1, 0, 0, 0
+        0, 1, 0, i / columnas, 1 - j / filas
       );
 
       if (i < columnas && j < filas) {
@@ -35,6 +51,121 @@ function crearPiso(gl: WebGL2RenderingContext) {
   }
 
   return crearGeometria(gl, vertices, indices);
+}
+
+function crearTexturaPiso(gl: WebGL2RenderingContext, cenital: boolean) {
+  const textura = cargarTexturaDesdeURL(gl, null, {
+    ancho: 1,
+    alto: 1,
+    pixeles: new Uint8Array([140, 87, 48, 255])
+  }, 'linear');
+
+  const [ancho, , largo] = ESCALA_SUELO;
+  const lado = 768;
+  const columnas = ancho / 12;
+  const filas = largo / 12;
+  const escala = lado / 12;
+  const lienzo = new OffscreenCanvas(ancho * escala, largo * escala);
+  const ctx = lienzo.getContext('2d')!;
+  const imagen = new Image();
+
+  function subir() {
+    gl.activeTexture(gl.TEXTURE0 + TEXTURE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, textura);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, lienzo);
+  }
+
+  imagen.onload = () => {
+    // Le quitamos el borde blanco a las letras
+    const margen = cenital ? 0 : Math.round(imagen.width * 0.03);
+
+    for (let j = 0; j < filas; j++) {
+      for (let i = 0; i < columnas; i++) {
+        ctx.save();
+
+        const sx = cenital && i % 2 !== 0 ? -1 : 1;
+        const sy = cenital && j % 2 !== 0 ? -1 : 1;
+
+        ctx.translate((i + (sx < 0 ? 1 : 0)) * lado,
+          (j + (sy < 0 ? 1 : 0)) * lado);
+        ctx.scale(sx, sy);
+
+        ctx.drawImage(imagen,
+          margen, margen, imagen.width - 2 * margen, imagen.height - 2 * margen,
+          0, 0, lado, lado
+        );
+
+        ctx.restore();
+      }
+    }
+
+    subir();
+
+    if (!cenital) return;
+
+    // Repartimos las manchas cerca de los objetivos y por el suelo
+    function pintar(ruta: string, sitios: number[][]) {
+      const sangre = new Image();
+
+      sangre.onload = () => {
+        for (const [x, z, tamaño, angulo, alfa] of sitios) {
+          ctx.save();
+          ctx.globalAlpha = alfa;
+          ctx.translate(
+            (x - POSICION_SUELO[0] + ancho / 2) * escala,
+            (z - POSICION_SUELO[2] + largo / 2) * escala
+          );
+          ctx.rotate(angulo);
+
+          const tam = tamaño * escala;
+          ctx.drawImage(sangre, -tam / 2, -tam / 2, tam, tam);
+
+          ctx.restore();
+        }
+
+        subir();
+      };
+
+      sangre.src = ruta;
+    }
+
+    pintar('/texturas/sangre_piso.png', [
+      [-6.7, -7.4, 2.0, 0.4, 0.68],
+      [1.3, -11.2, 2.8, 1.6, 0.60],
+      [8.8, -15.4, 2.4, 2.1, 0.63],
+      [-4.0, -20.5, 2.0, 0.8, 0.58],
+      [4.1, -1.6, 1.5, 1.1, 0.55]
+    ]);
+
+    pintar('/texturas/sangre_caja.png', [
+      [-8.8, -6.0, 3.0, 0.9, 0.88],
+      [-1.4, -12.8, 3.5, 2.0, 0.90],
+      [6.0, -13.3, 3.2, 0.2, 0.88],
+      [-6.3, -19.0, 2.8, 1.7, 0.86],
+      [5.7, -22.0, 3.4, 2.6, 0.82],
+      [-7.5, 1.2, 2.6, 0.5, 0.78],
+      [2.0, -3.8, 2.3, 1.3, 0.86],
+      [8.5, -5.2, 2.4, 2.2, 0.80]
+    ]);
+  };
+
+  imagen.src = cenital ? '/texturas/tierra.jpg' : '/texturas/piso_letras.jpg';
+
+  return textura;
+}
+
+export function prepararPiso(gl: WebGL2RenderingContext, suelo: NodoEscena) {
+  suelo.geometria = crearPiso(gl);
+  suelo.establecerColor([1, 1, 1, 1]);
+
+  const normal = crearTexturaPiso(gl, false);
+  const real = crearTexturaPiso(gl, true);
+  suelo.textura = normal;
+
+  return function actualizarPiso(cenital: boolean) {
+    suelo.textura = cenital ? real : normal;
+  };
 }
 
 function sentar(original: NodoEscena, pose: number) {
@@ -110,14 +241,12 @@ function sentar(original: NodoEscena, pose: number) {
 export class Estudio {
   private exterior = new NodoEscena('estudio');
   private luces: NodoEscena[] = [];
-  private piso: GeometriaNodo;
 
   constructor(gl: WebGL2RenderingContext, cubo: GeometriaNodo, original: NodoEscena) {
     const [ancho, grosor, largo] = ESCALA_SUELO;
     const [x, y, z] = POSICION_SUELO;
 
     this.exterior.establecerPosicion(x, y + grosor / 2, z);
-    this.piso = crearPiso(gl);
 
     for (const lado of [-1, 1]) {
       for (const distancia of [-10, 0, 10]) {
@@ -276,12 +405,7 @@ export class Estudio {
     ff.enable(LIGHTING);
     ff.setGlobalAmbient([0.38, 0.38, 0.38, 1]);
 
-    const suelo = raiz.hijos.find(n => n.nombre === 'suelo')!;
-    const cubo = suelo.geometria;
-
-    suelo.geometria = this.piso;
     raiz.renderizar(gl, ff);
-    suelo.geometria = cubo;
 
     // Dejamos la iluminacion que ya teniamos
     for (let i = 1; i < this.luces.length; i++) {

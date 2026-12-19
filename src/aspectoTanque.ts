@@ -570,7 +570,7 @@ function pintarManchasTanque(
 }
 
 // Cargamos las texturas que llevan pintura encima
-function texturaPintada(
+export function texturaPintada(
   gl: WebGL2RenderingContext,
   ruta: string,
   pintura: string,

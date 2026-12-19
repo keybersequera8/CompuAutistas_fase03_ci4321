@@ -1,6 +1,6 @@
 import { type Color } from './vendor/ff/ff';
 import { NodoEscena, type GeometriaNodo } from './grafoEscena';
-import { crearGeometria } from './aspectoTanque';
+import { crearGeometria, texturaPintada } from './aspectoTanque';
 import { cargarTexturaDesdeURL } from './texturas';
 import { ALTURA_RUEDAS, type Tanque } from './tanque';
 
@@ -71,6 +71,41 @@ export function crearRuedas(gl: WebGL2RenderingContext, tanque: Tanque) {
   const texturaRueda = cargarTexturaDesdeURL(gl, '/texturas/rueda.jpg', fondo, 'linear');
   const texturaOruga = cargarTexturaDesdeURL(gl, '/texturas/oruga.jpg', fondo, 'linear');
 
+  // Usamos las mismas manchas del tanque
+  function manchar(ruta: string, tipo: 'metal' | 'blanco' | 'oruga') {
+    return texturaPintada(gl, ruta, '/texturas/sangre_caja.png',
+      (ctx, base, sangre) => {
+        const ancho = base.width;
+        const alto = base.height;
+
+        if (tipo === 'blanco') {
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, ancho, alto);
+        } else if (tipo === 'oruga') {
+          // Dejamos el color de la cinta sin oscurecer las manchas
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = 'rgb(46, 69, 97)';
+          ctx.fillRect(0, 0, ancho, alto);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+
+        ctx.globalAlpha = 0.90;
+        ctx.drawImage(sangre, 0.04 * ancho, 0.08 * alto,
+          0.62 * ancho, 0.62 * alto);
+        ctx.drawImage(sangre, 0.57 * ancho, 0.52 * alto,
+          0.40 * ancho, 0.40 * alto);
+      }
+    );
+  }
+
+  const ruedaReal = manchar('/texturas/rueda.jpg', 'metal');
+  const blancoReal = manchar('/texturas/rueda.jpg', 'blanco');
+  const orugaReal = manchar('/texturas/oruga.jpg', 'oruga');
+
+  const cintas: NodoEscena[] = [];
+  const ruedasManchadas: NodoEscena[] = [];
+  const discosManchados: NodoEscena[] = [];
+
   for (const lado of [-1, 1]) {
     const soporte = new NodoEscena('oruga' + lado);
     soporte.establecerPosicion(lado * 0.65, -ALTURA_RUEDAS / 2, 0);
@@ -87,16 +122,47 @@ export function crearRuedas(gl: WebGL2RenderingContext, tanque: Tanque) {
       nodo.colorUnlit = color;
       nodo.textura = textura;
       soporte.agregarHijo(nodo);
+      return nodo;
     }
 
-    pieza('cinta', oruga, 0, 0, 0.22, ALTURA_RUEDAS, 2, [0.18, 0.27, 0.38, 1], texturaOruga);
+    cintas.push(pieza('cinta', oruga, 0, 0, 0.22, ALTURA_RUEDAS, 2,
+      [0.18, 0.27, 0.38, 1], texturaOruga));
 
     // Le ponemos las ruedas
     for (let i = -2; i <= 2; i++) {
       const z = i * 0.38;
-      pieza('rueda', rueda, 0.108, z, 0.035, 0.30, 0.30, [1, 1, 1, 1], texturaRueda);
-      pieza('blanco', rueda, 0.128, z, 0.02, 0.26, 0.26, [1, 1, 1, 1]);
+      const metal = pieza('rueda', rueda, 0.108, z, 0.035, 0.30, 0.30,
+        [1, 1, 1, 1], texturaRueda);
+      const blanco = pieza('blanco', rueda, 0.128, z, 0.02, 0.26, 0.26,
+        [1, 1, 1, 1]);
       pieza('centro', rueda, 0.14, z, 0.015, 0.105, 0.105, [0.03, 0.03, 0.03, 1]);
+
+      if (lado === -1 ? i !== 0 && i !== 2 : i !== -2 && i !== 1) {
+        ruedasManchadas.push(metal);
+        discosManchados.push(blanco);
+      }
     }
   }
+
+  let vistaAnterior = false;
+
+  return function actualizarRuedas(cenital: boolean) {
+    if (cenital === vistaAnterior) return;
+    vistaAnterior = cenital;
+
+    for (const nodo of cintas) {
+      nodo.textura = cenital ? orugaReal : texturaOruga;
+      const color: Color = cenital ? [1, 1, 1, 1] : [0.18, 0.27, 0.38, 1];
+      nodo.establecerColor(color);
+      nodo.colorUnlit = color;
+    }
+
+    for (const nodo of ruedasManchadas) {
+      nodo.textura = cenital ? ruedaReal : texturaRueda;
+    }
+
+    for (const nodo of discosManchados) {
+      nodo.textura = cenital ? blancoReal : null;
+    }
+  };
 }

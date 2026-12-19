@@ -54,7 +54,7 @@ import { crearRuedas } from './ruedas';
 import { Titere } from './titere';
 import { Arbol, crearGeometria } from './arbol';
 import { Vitrina } from './vitrina';
-import { Estudio } from './estudio';
+import { Estudio, prepararPiso } from './estudio';
 import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
@@ -662,8 +662,9 @@ function run(canvas: HTMLCanvasElement): void {
     numIndices: mallaObjetivo.indices.length,
   };
   const escena = crearEscena(geometriaCubo, geometriaCañon, geometriaProyectil, geometriaObjetivo);
+  const actualizarPiso = prepararPiso(gl, escena.raizEscena.hijos.find(n => n.nombre === 'suelo')!);
   const actualizarAspecto = prepararAspectoTanque(gl, escena.tanque);
-  crearRuedas(gl, escena.tanque);
+  const actualizarRuedas = crearRuedas(gl, escena.tanque);
   const manos = crearManos(gl);
   escena.tanque.nodoBase.agregarHijo(manos);
   const bombona = new Bombona(gl);
@@ -862,6 +863,8 @@ for (let i = 0; i < 2; i++) {
 
     processInput(escena);
     const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
+    actualizarPiso(cenital);
+    actualizarRuedas(cenital);
     manos.visible = !cenital;
     titere.actualizar(cenital);
     arbol.actualizar(cenital);
@@ -871,7 +874,7 @@ for (let i = 0; i < 2; i++) {
     for (const obstaculo of obstaculosObjetivos) {
       obstaculo.solido = cenital;
     }
-    // Cambiamos la apariencia de los objetivos segun la camara
+    // Cambiamos como se ven los objetivos segun la camara
     for (let i = 0; i < carasObjetivos.length; i++) {
       escena.nodosObjetivos[i].geometria = null;
       hombresObjetivos[i].hombre.visible = cenital;
