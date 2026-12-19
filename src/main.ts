@@ -52,11 +52,16 @@ import { prepararAspectoTanque } from './aspectoTanque';
 import { Bombona } from './bombona';
 import { Fantasma } from './fantasma';
 import { crearManos } from './manos';
+import { crearRuedas } from './ruedas';
 import { Titere } from './titere';
-import { Arbol } from './arbol';
+import { Arbol, crearGeometria } from './arbol';
+import { Vitrina } from './vitrina';
+import { Estudio, prepararPiso } from './estudio';
 import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
+import { Humo } from './humo';
+import { Lluvia } from './lluvia';
 import { cargarTexturaDesdeURL, generarTexturaArbusto } from './texturas';
 // Importa el sistema de partículas, emisor, estela, efecto de impacto y configuración.
 import { EfectoImpacto } from './efectoImpacto';
@@ -154,6 +159,8 @@ const musica = new Audio('/musica/hubert.mp3');
 musica.loop = false;
 const respiracion = new Audio('/musica/respiracion.mp3');
 respiracion.loop = false;
+const musicaCenital = new Audio('/musica/joker.mp3');
+musicaCenital.loop = true;
 
 // Ponemos musica segun la camara
 function actualizarMusica(): void {
@@ -172,6 +179,14 @@ function actualizarMusica(): void {
   } else {
     respiracion.pause();
     respiracion.currentTime = 0;
+  }
+  if (camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+    if (musicaCenital.paused) {
+      musicaCenital.play().catch(() => {});
+    }
+  } else {
+    musicaCenital.pause();
+    musicaCenital.currentTime = 0;
   }
 }
 
@@ -240,6 +255,10 @@ let vPresionada = false;
 // Registra si el jugador presionó I para detonar un impacto de prueba.
 let iPresionada = false;
 let indiceColor = 0;
+
+let efectos = true;
+let humoActivo = true;
+
 // Activa o desactiva el emisor temporal de prueba y sus teclas P, B y O.
 const MODO_PRUEBA_PARTICULAS: boolean = false;
 
@@ -428,6 +447,18 @@ function cambiarFlecha(e: KeyboardEvent, valor: boolean): void {
 
 function setupInput(): void {
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyZ' && !e.repeat &&
+        camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+      efectos = !efectos;
+    }
+    if (e.code === 'KeyX' && !e.repeat &&
+        camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital) {
+      humoActivo = !humoActivo;
+    }
+    if (camara.manejarGiro(e.code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
     cambiarTeclaMovimiento(e, true);
     cambiarFlecha(e, true);
     // Vemos si se presiono R
@@ -607,15 +638,6 @@ function crearEscena(
   );
   raizEscena.agregarHijo(nodoProyectil);
 
-  // Registra un obstáculo no sólido de ejemplo para verificar que se ignora
-  const posicionArbustoEjemplo: vec3 = [3, 0.75, -6];
-  const escalaArbustoEjemplo: vec3 = [1.5, 1.5, 1.5];
-  obstaculosColisionables.push({
-    id: 'arbusto_ejemplo_no_solido',
-    caja: crearCajaDesdePosicionYEscala(posicionArbustoEjemplo, escalaArbustoEjemplo),
-    solido: false,
-  });
-
   return { raizEscena, tanque, nodoProyectil, nodosObjetivos };
 }
 
@@ -642,7 +664,7 @@ function update(
   // Actualiza matrices del grafo en CPU antes de consultar la punta del cañón
   escena.raizEscena.actualizarMatricesMundo();
   // Calcula la nueva matriz de vista en CPU con el tanque actualizado
-  camara.actualizar(escena.tanque);
+  camara.actualizar(escena.tanque, dt);
   const matrizPunta = escena.tanque.nodoPuntaCañon.matrizMundo;
 
   // Ejecuta el disparo pendiente con la matriz de mundo exacta de este cuadro
@@ -732,10 +754,14 @@ function render(
   raizEscena: NodoEscena,
   hud: InterfazHUD,
   proyeccionPerspectiva: ReadonlyMat4,
+  vitrina: Vitrina,
+  estudio: Estudio,
   sol: Sol,
   skybox: Skybox,
   cieloNegro: WebGLTexture,
   billboards: SistemaBillboards,
+  humo: Humo,
+  lluvia: Lluvia,
   sistemaParticulas: SistemaParticulas,
 ): void {
   const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
@@ -756,7 +782,13 @@ function render(
     sol.renderizar(gl, ff, camara.obtenerMatrizVista());
   }
   ff.setViewMatrix(camara.obtenerMatrizVista());
-  raizEscena.renderizar(gl, ff);
+  if (cenital) {
+    estudio.dibujar(gl, ff, raizEscena);
+    vitrina.dibujar(gl, ff, true);
+  } else {
+    raizEscena.renderizar(gl, ff);
+  }
+
   billboards.renderizar(gl, ff);
   // Dibuja el sistema de partículas tras los billboards y antes del HUD.
   sistemaParticulas.renderizar(
@@ -765,6 +797,16 @@ function render(
     camara.obtenerMatrizVista(),
     camara.obtenerPosicionOjo(),
   );
+
+  if (cenital) {
+    if (humoActivo) {
+      humo.renderizar(gl, ff);
+    }
+    if (efectos) {
+      lluvia.renderizar(gl, ff);
+    }
+    vitrina.dibujar(gl, ff, false);
+  }
   hud.renderizar(gl, ff, proyeccionPerspectiva);
 }
 
@@ -778,11 +820,71 @@ function run(canvas: HTMLCanvasElement): void {
   const verticesCañon = createVertexBuffer(gl, CAÑON_VERTICES);
   const indicesCañon = createIndexBuffer(gl, CAÑON_INDICES);
   const vaoCañon = createVAO(gl, verticesCañon, indicesCañon);
-  // Genera la geometría de la esfera para el proyectil y crea su VAO
-  const mallaProyectil = generarEsfera(RADIO_PROYECTIL);
-  const verticesProyectil = createVertexBuffer(gl, mallaProyectil.vertices);
-  const indicesProyectil = createIndexBuffer(gl, mallaProyectil.indices);
-  const vaoProyectil = createVAO(gl, verticesProyectil, indicesProyectil);
+  // Armamos la esfera del proyectil con sus UV
+  const divisionesBola = 32;
+  const mallaProyectil = generarEsfera(RADIO_PROYECTIL, divisionesBola, divisionesBola);
+  const datosBola: number[] = [];
+  const datosMetal: number[] = [];
+
+  for (let lat = 0; lat <= divisionesBola; lat++) {
+    for (let lon = 0; lon <= divisionesBola; lon++) {
+      const i = (lat * (divisionesBola + 1) + lon) * 6;
+
+      const cuarto = divisionesBola / 4;
+      const columna = Math.max(cuarto, Math.min(lon, 3 * cuarto));
+      const j = (lat * (divisionesBola + 1) + columna) * 6;
+
+      const x = mallaProyectil.vertices[j + 3];
+      const y = mallaProyectil.vertices[j + 4];
+      const u = (1725 - 765 * x) / 3300;
+      const v = 1 - (1085 - 765 * y) / 2550;
+
+      datosBola.push(...mallaProyectil.vertices.slice(i, i + 6), u, v);
+      
+      datosMetal.push(
+        ...mallaProyectil.vertices.slice(i, i + 6),
+        lon / divisionesBola, lat / divisionesBola
+      );
+    }
+  }
+
+  // Dejamos los triangulos orientados hacia afuera
+  for (let i = 0; i < mallaProyectil.indices.length; i += 3) {
+    const aux = mallaProyectil.indices[i + 1];
+    mallaProyectil.indices[i + 1] = mallaProyectil.indices[i + 2];
+    mallaProyectil.indices[i + 2] = aux;
+  }
+
+  const vaoProyectil = gl.createVertexArray()!;
+  gl.bindVertexArray(vaoProyectil);
+
+  createVertexBuffer(gl, new Float32Array(datosBola));
+  gl.enableVertexAttribArray(ATTRIB.POSITION);
+  gl.vertexAttribPointer(ATTRIB.POSITION, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(ATTRIB.NORMAL);
+  gl.vertexAttribPointer(ATTRIB.NORMAL, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(ATTRIB.UV);
+  gl.vertexAttribPointer(ATTRIB.UV, 2, gl.FLOAT, false, 32, 24);
+
+  createIndexBuffer(gl, mallaProyectil.indices);
+  gl.bindVertexArray(null);
+  
+  const geometriaMetal = crearGeometria(
+    gl, datosMetal, Array.from(mallaProyectil.indices)
+  );
+
+  const texturaMetal = cargarTexturaDesdeURL(gl, '/texturas/proyectil.jpg', {
+    ancho: 1,
+    alto: 1,
+    pixeles: new Uint8Array([160, 160, 160, 255])
+  }, 'linear');
+
+  // Cargamos la cara del proyectil
+  const texturaProyectil = cargarTexturaDesdeURL(gl, '/texturas/cara_proyectil.jpg', {
+    ancho: 1,
+    alto: 1,
+    pixeles: new Uint8Array([210, 182, 235, 255])
+  }, 'linear');
   // Genera la malla esférica de los tres objetivos y crea su VAO
   const mallaObjetivo = generarEsfera(RADIO_OBJETIVO);
   const verticesObjetivo = createVertexBuffer(gl, mallaObjetivo.vertices);
@@ -801,11 +903,14 @@ function run(canvas: HTMLCanvasElement): void {
     numIndices: mallaObjetivo.indices.length,
   };
   const escena = crearEscena(geometriaCubo, geometriaCañon, geometriaProyectil, geometriaObjetivo);
+  const actualizarPiso = prepararPiso(gl, escena.raizEscena.hijos.find(n => n.nombre === 'suelo')!);
   const actualizarAspecto = prepararAspectoTanque(gl, escena.tanque);
+  const actualizarRuedas = crearRuedas(gl, escena.tanque);
   const manos = crearManos(gl);
   escena.tanque.nodoBase.agregarHijo(manos);
   const bombona = new Bombona(gl);
   escena.raizEscena.agregarHijo(bombona);
+  const humo = new Humo(gl, bombona.posicion);
   const fantasma = new Fantasma(gl);
   escena.raizEscena.agregarHijo(fantasma);
 
@@ -894,6 +999,7 @@ escena.raizEscena.agregarHijo(cajas);
   const hombresObjetivos = arbol.crearHombresObjetivo(
     gl, objetivos.map(o => o.posicion[1]), RADIO_OBJETIVO
   );
+  const obstaculosObjetivos: ObstaculoColisionable[] = [];
 
   for (let i = 0; i < objetivos.length; i++) {
     const [x, , z] = objetivos[i].posicion;
@@ -902,6 +1008,17 @@ escena.raizEscena.agregarHijo(cajas);
     escena.nodosObjetivos[i].agregarHijo(h.hombre);
 
     cajas.agregarBaseObjetivo(x, z + h.zCaja, h.alto);
+    const ancho = Math.min(1.7, 0.8 + h.alto * 0.25);
+    const obstaculo: ObstaculoColisionable = {
+      id: 'baseObjetivo' + i,
+      caja: crearCajaDesdePosicionYEscala(
+        [x, h.alto / 2, z + h.zCaja],
+        [ancho, h.alto, ancho]
+      ),
+      solido: false
+    };
+    obstaculosObjetivos.push(obstaculo);
+    obstaculosColisionables.push(obstaculo);
   }
 
 // Agregamos las 2 cajas de abajo como obstaculos
@@ -939,6 +1056,9 @@ for (let i = 0; i < 2; i++) {
   setupState(gl, canvas);
   const proyeccionPerspectiva = setupScene(ff);
   setupInput();
+  const vitrina = new Vitrina(gl);
+  const estudio = new Estudio(gl, geometriaCubo, hombresObjetivos[0].hombre);
+  const lluvia = new Lluvia(gl, vitrina.aspersores);
   const sol = new Sol(gl);
   // Conservamos los colores que ya tenia el cielo
   const cielo = cargarTexturaDesdeURL(gl, null, {
@@ -993,13 +1113,18 @@ for (let i = 0; i < 2; i++) {
 
     processInput(escena, sistemaParticulas, efectoImpacto, emisorPrueba);
     const cenital = camara.obtenerEstadoHUD().tipo === TipoCamara.Cenital;
+    actualizarPiso(cenital);
+    actualizarRuedas(cenital);
     manos.visible = !cenital;
     titere.actualizar(cenital);
     arbol.actualizar(cenital);
     cadaver.visible = cenital;
     bolasPiso.visible = !cenital;
     cajas.actualizar(cenital);
-    // Cambiamos la apariencia de los objetivos segun la camara
+    for (const obstaculo of obstaculosObjetivos) {
+      obstaculo.solido = cenital;
+    }
+    // Cambiamos como se ven los objetivos segun la camara
     for (let i = 0; i < carasObjetivos.length; i++) {
       escena.nodosObjetivos[i].geometria = null;
       hombresObjetivos[i].hombre.visible = cenital;
@@ -1020,18 +1145,39 @@ for (let i = 0; i < 2; i++) {
         [x, 1.35, z], [2.2, 2.7, 1.4]
       );
     }
+    const bola = escena.nodoProyectil;
+    const estabaCargada = proyectil.estado === 'disponible';
+
     update(tiempo, escena, hud, sistemaParticulas, efectoImpacto, estelaProyectil, emisorPrueba);
+
+    bola.geometria = cenital ? geometriaMetal : geometriaProyectil;
+    bola.textura = cenital ? texturaMetal : texturaProyectil;
+    bola.establecerColor([1, 1, 1, 1]);
+
+    if (estabaCargada || proyectil.estado === 'disponible') {
+      const tanque = escena.tanque;
+      bola.establecerRotacion(
+        tanque.anguloCañon,
+        tanque.anguloBase + tanque.anguloTorreta,
+        0
+      );
+      bola.actualizarMatricesMundo();
+    }
     actualizarAspecto(
       camara.obtenerEstadoHUD().tipo === TipoCamara.TerceraPersona,
       cenital, indiceColor
     );
 
+    humo.actualizar(tiempo.delta, cenital && humoActivo, camara.obtenerMatrizVista());
+    if (cenital && efectos) {
+      lluvia.actualizar(tiempo.delta, camara.obtenerMatrizVista());
+    }
     billboards.actualizar(camara.obtenerPosicionOjo());
     sol.actualizar(tiempo.total);
 
     render(
       gl, ff, escena.raizEscena, hud, proyeccionPerspectiva,
-      sol, skybox, cieloNegro, billboards, sistemaParticulas
+      vitrina, estudio, sol, skybox, cieloNegro, billboards, humo, lluvia, sistemaParticulas
     );
     requestAnimationFrame(frame);
   }

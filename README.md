@@ -1,6 +1,6 @@
-# Fase 2: Movilidad e interfaces
+# Fase 3: Partículas
 
-Fase 2 del proyecto de Computación Gráfica I (CI-4321).
+Fase 3 del proyecto de Computación Gráfica I (CI-4321)
 
 ## Integrantes
 
@@ -9,7 +9,7 @@ Fase 2 del proyecto de Computación Gráfica I (CI-4321).
 
 ## Instrucciones para correr el proyecto
 
-Debes tener instalado Node.js y npm.
+Tienes que tener instalado Node.js y npm.
 
 1. Abre la carpeta del proyecto en VS Code.
 
@@ -43,37 +43,52 @@ Debes tener instalado Node.js y npm.
 * **C:** Para cambiar de cámara.
 * **V:** Para cambiar el color del tanque.
 * **R:** Para reiniciar la partida.
+* **G:** Para hacer girar la cámara alrededor del tanque en tercera persona o en la vista cenital. Puedes salir del giro dandole a la G de nuevo o a cualquier otra tecla.
+* **Z:** Para activar o desactivar la lluvia en la vista cenital.
+* **X:** Para activar o desactivar el humo en la vista cenital.
+* **I:** Para probar las partículas de impacto sin tener que darle a un objetivo.
 
 ## De qué trata el juego
 
-En esta segunda fase podemos mover el tanque por el mapa, girar la torreta y ajustar el cañón y la fuerza del disparo para darle a los 3 objetivos. Cada objetivo nos da 100 puntos.
+La idea que tuvimos desde la fase 2 fue que en primera y tercera persona todo se viera alegre y colorido, pero que al cambiar a la vista cenital pudiéramos ver lo que realmente está pasando.
 
-La idea que tuvimos para el juego fue que en primera y tercera persona todo se vuiera alegre y colorido, pero al cambiar a la vista cenital pudieramos ver una realidad mucho mas oscura.
-
-Por eso hicimos que cosas como el árbol, el títere, el fantasma, las cajas, los objetivos y hasta el propio tanque cambien dependiendo de la cámara en la que estemos.
+Podemos mover el tanque por el escenario, girar la torreta, ajustar el cañón y cambiar la fuerza con la que disparamos para darle a los 3 objetivos. Cada uno nos da 100 puntos.
 
 ## Cámaras
 
-* **Tercera persona:** Vemos el tanque desde atrás y la cámara lo sigue mientras nos movemos.
-* **Vista cenital:** Vemos el escenario desde arriba y podemos ver su otra apariencia (lo que en realidad esta pasando).
-* **Primera persona:** Vemos desde la punta del cañón y aparece una mira que nos ayuda a apuntar.
+* **Tercera persona:** Se ve el tanque desde atrás y la cámara lo sigue mientras nos movemos.
+* **Vista cenital:** Se ve el escenario desde arriba y se muestra la otra realidad del juego.
+* **Primera persona:** Se ve desde la perspectiva de punta del cañón del tanque y sale una mira que nos ayuda a apuntar.
 
-## Cambios con respecto a la Fase 1
+## Cambios con respecto a la Fase 2
 
-* El tanque se mueve por todo el escenario.
-* La torreta rota independientemente de la base.
-* 3 cámaras diferentes.
-* Interfaz que muestra la cámara, el puntaje y la fuerza del disparo.
-* Hay una mira para la cámara en primera persona.
-* Árbol de escena para manejar las transformaciones de los objetos.
-* Pusimos texturas y nuevos modelos en 3D.
-* El tanque choca con los obstáculos.
-* Skybox que cambia de color según la cámara.
-* Arbustos hechos con billboards cilíndricos sin colisiones.
-* El tanque puede cambiar de color.
-* Añadimos Música y efectos de sonido que cambian según la cámara.
+En esta tercera fase mas que nada pusimos 4 tipos de efectos de partículas al juego:
 
-Todo el escenario y la interfaz los dibujamos con WebGL2, usando el módulo FixedFunction v1.2.
+* **Impactos:** Cuando le damos a un objetivo salen chispas y un destello en el punto donde choca el proyectil. También podemos probar este efecto con la tecla I.
+
+* **Estela:** Al disparar, el proyectil va dejando una estela de humo con unas partículas brillantes. Cuando choca, deja de emitir partículas y las que quedaban se van desvaneciendo.
+
+* **Lluvia:** Agregamos unos aspersores que sueltan gotas en el escenario cuando estamos en la vista cenital, simulando la lluvia.
+
+* **Humo:** En la vista cenital también hay humo azul verdoso repartido por el escenario, pero sin salirse de los limites (osea de la caja de vidrio).
+
+Para los impactos y la estela usamos el mismo sistema de partículas, pero con emisores y parámetros diferentes. Las partículas se guardan en un arreglo y las vamos reusando en vez de crear y borrar objetos a cada rato.
+
+También usamos billboards esféricos para que las partículas estén orientadas hacia la cámara. El humo del escenario y la lluvia tienen sus propios sistemas.
+
+Aparte de las partículas también hicimos varios cambios visuales:
+
+* Pusimos una caja de vidrio alrededor del escenario.
+* Pusimos focos y gradas con espectadores.
+* Pusimos más personajes y objetos en el escenario.
+* Añadimos las ruedas al tanque.
+* Cambiamos la apariencia del proyectil según la cámara.
+* Ajustamos la cámara cenital (ahora esta ligeramente mas inclinada) para que se puedan apreciar mejor los modelos.
+* Añadimos música para la vista cenital.
+* Cambiamos la textura del piso según la cámara.
+* Le pusimos manchas de sangre a las ruedas del tanque en la vista cenital.
+
+Todo el escenario y la interfaz los dibujamos con WebGL2, usando el módulo FixedFunction.
 
 ## Recursos utilizados
 
@@ -83,5 +98,5 @@ Todo el escenario y la interfaz los dibujamos con WebGL2, usando el módulo Fixe
 * Textura de los guantes: Fabric001.
 * Música: A Hippo Called Hubert - Joe Griffiths.
 * Sonido de respiración: Scary Breathing And Heartbeat Sound Effects - Scary Sound Effects.
-
-
+* Música de la vista cenital: joker.mp3.
+* Las texturas de las partículas las generamos desde el propio código.

@@ -288,7 +288,7 @@ export class Fantasma extends NodoEscena {
       }
     }
 
-    this.establecerPosicion(-3.7, 0, -5);
+    this.establecerPosicion(7, 0, -7.5);
     this.fantasma.establecerPosicion(0, 0.8, 0);
     this.cuerpo.visible = false;
   }
@@ -300,9 +300,9 @@ export class Fantasma extends NodoEscena {
     // Movemos el fantasma de lado a lado
     if (!cenital) {
       this.establecerPosicion(
-        -3.7 + 0.25 * Math.sin(total * 2),
+        7 + 0.25 * Math.sin(total * 2),
         0,
-        -5
+        -7.5
       );
 
       this.fantasma.establecerPosicion(
@@ -310,6 +310,8 @@ export class Fantasma extends NodoEscena {
         0.8 + 0.07 * Math.sin(total * 2),
         0
       );
+    } else {
+      this.establecerPosicion(7, 0, -7.5);
     }
   }
 }

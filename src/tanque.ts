@@ -58,6 +58,8 @@ const ANGULO_CAÑON_MIN_RAD: number = gradosARadianes(ANGULO_CAÑON_MIN_GRADOS);
 const ANGULO_CAÑON_MAX_RAD: number = gradosARadianes(ANGULO_CAÑON_MAX_GRADOS);
 const VELOCIDAD_ELEVACION_CAÑON_RAD: number = gradosARadianes(VELOCIDAD_ELEVACION_CAÑON_GRADOS);
 
+export const ALTURA_RUEDAS = 0.36;
+
 // EntradaMovimientoBase describe las direcciones activas para mover y girar la base del tanque.
 export interface EntradaMovimientoBase {
   adelante: boolean;
@@ -153,7 +155,7 @@ export class Tanque {
 
   // Aplica la posición y rotaciones actuales sobre los nodos jerárquicos del tanque
   private sincronizarTransformaciones(): void {
-    this.nodoBase.establecerPosicion(this.x, 0, this.z);
+    this.nodoBase.establecerPosicion(this.x, ALTURA_RUEDAS, this.z);
     this.nodoBase.establecerRotacion(0, this.anguloBase, 0);
     this.nodoTorreta.establecerRotacion(0, this.anguloTorreta, 0);
     this.nodoPivoteCañon.establecerRotacion(this.anguloCañon, 0, 0);
@@ -294,7 +296,7 @@ export class Tanque {
   // Construye y devuelve la caja AABB del tanque con semi-ancho simétrico en XZ
   obtenerCajaAABB(): CajaAABB {
     // Suma la altura de la base y la torreta para cubrir todo el tanque
-    const altoTotal = ALTO_BASE_TANQUE + ALTO_TORRETA;
+    const altoTotal = ALTURA_RUEDAS + ALTO_BASE_TANQUE + ALTO_TORRETA;
     // Usa el mayor semi-ancho horizontal para evitar enganches al girar junto a paredes
     const semiAnchoXZ = Math.max(ANCHO_BASE_TANQUE, LARGO_BASE_TANQUE) / 2;
 

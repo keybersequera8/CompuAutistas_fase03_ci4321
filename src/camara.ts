@@ -35,6 +35,8 @@ export class ControladorCamara {
   private miraMundo: vec3;
   private direccionMundo: vec3;
   private arribaMundo: vec3;
+  private girando = false;
+  private anguloGiro = 0;
 
   // Inicializa el controlador en tercera persona con una matriz de vista identidad
   constructor() {
@@ -94,8 +96,40 @@ export class ControladorCamara {
     return this.ojoMundo;
   }
 
+  // Activamos o salimos de la rotacion con el teclado
+  manejarGiro(codigo: string, repetida: boolean): boolean {
+    if (codigo === 'KeyG') {
+      if (!repetida && this.tipoActual !== TipoCamara.PrimeraPersona) {
+        this.girando = !this.girando;
+        this.anguloGiro = 0;
+      }
+      return true;
+    }
+
+    if (this.girando) {
+      this.girando = false;
+      return true;
+    }
+    return false;
+  }
+
   // Actualiza la matriz de vista según la cámara activa y el estado del tanque
-  actualizar(tanque: Tanque): void {
+  actualizar(tanque: Tanque, dt = 0): void {
+    if (this.girando) {
+      this.anguloGiro = (this.anguloGiro + 0.35 * dt) % (2 * Math.PI);
+      const matrizBase = tanque.nodoBase.matrizMundo;
+      const radio = OFFSET_OJO_TERCERA_PERSONA[2];
+
+      vec3.set(this.ojoMundo,
+        radio * Math.sin(this.anguloGiro),
+        OFFSET_OJO_TERCERA_PERSONA[1],
+        radio * Math.cos(this.anguloGiro)
+      );
+      vec3.transformMat4(this.ojoMundo, this.ojoMundo, matrizBase);
+      vec3.transformMat4(this.miraMundo, [0, OFFSET_MIRA_TERCERA_PERSONA[1], 0], matrizBase);
+      mat4.lookAt(this.matrizVista, this.ojoMundo, this.miraMundo, VECTOR_UP_MUNDO);
+      return;
+    }
     switch (this.tipoActual) {
       case TipoCamara.TerceraPersona:
         this.actualizarTerceraPersona(tanque);
@@ -124,7 +158,7 @@ export class ControladorCamara {
     const y = matrizBase[13];
     const z = matrizBase[14];
 
-    vec3.set(this.ojoMundo, x, ALTURA_CAMARA_CENITAL, z);
+    vec3.set(this.ojoMundo, x, ALTURA_CAMARA_CENITAL, z + 14);
     vec3.set(this.miraMundo, x, y, z);
     // Usa vector up fijo para evitar colinealidad y NaN al mirar hacia abajo
     mat4.lookAt(this.matrizVista, this.ojoMundo, this.miraMundo, VECTOR_UP_CAMARA_CENITAL);

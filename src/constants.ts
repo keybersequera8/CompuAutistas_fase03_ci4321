@@ -154,13 +154,13 @@ export const ESCALA_BARRA_FUERZA: readonly [number, number, number] = [0.65, 0.1
 // Dimensiones, escala y posición del suelo del escenario
 export const ANCHO_SUELO: number = 24;
 export const ALTO_SUELO: number = 0.2;
-export const LARGO_SUELO: number = 100;
+export const LARGO_SUELO: number = 36;
 export const ESCALA_SUELO: readonly [number, number, number] = [
   ANCHO_SUELO,
   ALTO_SUELO,
   LARGO_SUELO,
 ];
-export const POSICION_SUELO: readonly [number, number, number] = [0, -ALTO_SUELO / 2, -4];
+export const POSICION_SUELO: readonly [number, number, number] = [0, -ALTO_SUELO / 2, -10.5];
 
 // Offsets locales de mallas y pivotes jerárquicos del tanque
 export const OFFSET_MALLA_BASE_TANQUE: readonly [number, number, number] = [
@@ -203,7 +203,7 @@ export const OFFSET_OJO_TERCERA_PERSONA: readonly [number, number, number] = [0,
 export const OFFSET_MIRA_TERCERA_PERSONA: readonly [number, number, number] = [0, 1.5, -5];
 
 // Altura fija de la cámara cenital para encuadrar el suelo dentro del rango visible
-export const ALTURA_CAMARA_CENITAL: number = 40;
+export const ALTURA_CAMARA_CENITAL: number = 34;
 
 // Vector vertical fijo hacia el norte, ortogonal a la vista cenital hacia abajo
 export const VECTOR_UP_CAMARA_CENITAL: readonly [number, number, number] = [0, 0, -1];
@@ -285,13 +285,4 @@ export interface DefinicionBillboard {
   alto: number;
 }
 
-// Arbustos del escenario
-export const BILLBOARDS_ESCENA: DefinicionBillboard[] = [
-  { id: 'arbusto_1', posicion: [2.5, 0, -3.5], ancho: 1.6, alto: 1.6 },
-  { id: 'arbusto_2', posicion: [-2.5, 0, -7.5], ancho: 1.8, alto: 1.8 },
-  { id: 'arbusto_3', posicion: [-8, 0, -5], ancho: 2, alto: 2 },
-  { id: 'arbusto_4', posicion: [8.5, 0, -7], ancho: 1.8, alto: 1.8 },
-  { id: 'arbusto_5', posicion: [-4, 0, -14], ancho: 2, alto: 2 },
-  { id: 'arbusto_6', posicion: [4, 0, -15], ancho: 1.7, alto: 1.7 },
-  { id: 'arbusto_7', posicion: [0, 0, -21], ancho: 2.2, alto: 2.2 },
-];
+export const BILLBOARDS_ESCENA: DefinicionBillboard[] = [];
