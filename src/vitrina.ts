@@ -8,6 +8,7 @@ export class Vitrina {
   vidrio: NodoEscena;
   bordes: NodoEscena;
   aspersores = new NodoEscena('aspersores');
+  camaras = new NodoEscena('camarasSeguridad');
 
   constructor(gl: WebGL2RenderingContext) {
     const [ancho, grosor, largo] = ESCALA_SUELO;
@@ -93,10 +94,80 @@ export class Vitrina {
     }
 
     this.aspersores.actualizarMatricesMundo();
+
+    // Armamos las piezas de las camaras
+    const verticesCubo: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      const j = i * 6;
+      verticesCubo.push(...CUBE_VERTICES.slice(j, j + 6), ...uv[i % 4]);
+    }
+
+    const cubo = crearGeometria(gl, verticesCubo, Array.from(CUBE_INDICES));
+    const cilindro = crearPerfil(gl, [
+      [-0.5, 0], [-0.5, 0.5], [0.5, 0.5], [0.5, 0]
+    ]);
+
+    const parte = (
+      padre: NodoEscena, nombre: string,
+      posicion: [number, number, number],
+      escala: [number, number, number],
+      color: [number, number, number, number],
+      geometria = cubo
+    ) => {
+      const nodo = new NodoEscena(nombre, geometria);
+      nodo.establecerPosicion(...posicion);
+      nodo.establecerEscala(...escala);
+      nodo.establecerColor(color);
+      padre.agregarHijo(nodo);
+      return nodo;
+    };
+
+    const gris: [number, number, number, number] = [0.55, 0.58, 0.60, 1];
+    const blanco: [number, number, number, number] = [0.85, 0.85, 0.84, 1];
+    const negro: [number, number, number, number] = [0.06, 0.06, 0.07, 1];
+
+    // Ponemos 3 camaras en cada pared lateral
+    for (const lado of [-1, 1]) {
+      for (let i = -1; i <= 1; i++) {
+        const camara = new NodoEscena('camaraSeguridad');
+        camara.establecerPosicion(
+          x + lado * ancho / 2, piso + alto * 0.60, z + i * largo / 3
+        );
+        camara.establecerRotacion(0, -lado * Math.PI / 2, 0);
+
+        parte(camara, 'placa', [0, 0, 0.07], [0.66, 0.82, 0.14], gris);
+        parte(camara, 'brazo', [0, -0.26, 0.47], [0.20, 0.20, 0.86], gris);
+        parte(camara, 'soporte', [0, -0.04, 0.90], [0.22, 0.48, 0.22], gris);
+
+        const cabeza = new NodoEscena('cabeza');
+        cabeza.establecerPosicion(0, 0.20, 1);
+        cabeza.establecerRotacion(0.40, -lado * i * 0.28, 0);
+        camara.agregarHijo(cabeza);
+
+        parte(cabeza, 'cuerpo', [0, 0, 0], [0.70, 0.60, 1.45], blanco);
+        parte(cabeza, 'visera', [0, 0.35, 0.10], [0.88, 0.12, 1.65], blanco);
+        parte(cabeza, 'frente', [0, 0, 0.73], [0.64, 0.52, 0.08], negro);
+
+        const aro = parte(cabeza, 'aro', [0, 0, 0.81],
+          [0.46, 0.10, 0.46], gris, cilindro);
+        aro.establecerRotacion(Math.PI / 2, 0, 0);
+
+        const lente = parte(cabeza, 'lente', [0, 0, 0.88],
+          [0.31, 0.06, 0.31], negro, cilindro);
+        lente.establecerRotacion(Math.PI / 2, 0, 0);
+
+        this.camaras.agregarHijo(camara);
+      }
+    }
+
+    this.camaras.actualizarMatricesMundo();
   }
 
   dibujar(gl: WebGL2RenderingContext, ff: FixedFunction, dentro: boolean) {
-    if (dentro) this.aspersores.renderizar(gl, ff);
+    if (dentro) {
+      this.aspersores.renderizar(gl, ff);
+      this.camaras.renderizar(gl, ff);
+    }
 
     ff.disable(LIGHTING);
     gl.enable(gl.BLEND);

@@ -285,13 +285,4 @@ export interface DefinicionBillboard {
   alto: number;
 }
 
-// Arbustos del escenario
-export const BILLBOARDS_ESCENA: DefinicionBillboard[] = [
-  { id: 'arbusto_1', posicion: [2.5, 0, -3.5], ancho: 1.6, alto: 1.6 },
-  { id: 'arbusto_2', posicion: [-2.5, 0, -7.5], ancho: 1.8, alto: 1.8 },
-  { id: 'arbusto_3', posicion: [-8, 0, -5], ancho: 2, alto: 2 },
-  { id: 'arbusto_4', posicion: [8.5, 0, -7], ancho: 1.8, alto: 1.8 },
-  { id: 'arbusto_5', posicion: [-4, 0, -14], ancho: 2, alto: 2 },
-  { id: 'arbusto_6', posicion: [4, 0, -15], ancho: 1.7, alto: 1.7 },
-  { id: 'arbusto_7', posicion: [0, 0, -21], ancho: 2.2, alto: 2.2 },
-];
+export const BILLBOARDS_ESCENA: DefinicionBillboard[] = [];

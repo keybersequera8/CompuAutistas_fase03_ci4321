@@ -50,9 +50,11 @@ import { prepararAspectoTanque } from './aspectoTanque';
 import { Bombona } from './bombona';
 import { Fantasma } from './fantasma';
 import { crearManos } from './manos';
+import { crearRuedas } from './ruedas';
 import { Titere } from './titere';
-import { Arbol } from './arbol';
+import { Arbol, crearGeometria } from './arbol';
 import { Vitrina } from './vitrina';
+import { Estudio } from './estudio';
 import { Cajas } from './cajas';
 import { Skybox } from './skybox';
 import { SistemaBillboards } from './billboards';
@@ -427,15 +429,6 @@ function crearEscena(
   );
   raizEscena.agregarHijo(nodoProyectil);
 
-  // Registra un obstáculo no sólido de ejemplo para verificar que se ignora
-  const posicionArbustoEjemplo: vec3 = [3, 0.75, -6];
-  const escalaArbustoEjemplo: vec3 = [1.5, 1.5, 1.5];
-  obstaculosColisionables.push({
-    id: 'arbusto_ejemplo_no_solido',
-    caja: crearCajaDesdePosicionYEscala(posicionArbustoEjemplo, escalaArbustoEjemplo),
-    solido: false,
-  });
-
   return { raizEscena, tanque, nodoProyectil, nodosObjetivos };
 }
 
@@ -529,6 +522,7 @@ function render(
   hud: InterfazHUD,
   proyeccionPerspectiva: ReadonlyMat4,
   vitrina: Vitrina,
+  estudio: Estudio,
   sol: Sol,
   skybox: Skybox,
   cieloNegro: WebGLTexture,
@@ -554,10 +548,11 @@ function render(
     sol.renderizar(gl, ff, camara.obtenerMatrizVista());
   }
   ff.setViewMatrix(camara.obtenerMatrizVista());
-  raizEscena.renderizar(gl, ff);
-
   if (cenital) {
+    estudio.dibujar(gl, ff, raizEscena);
     vitrina.dibujar(gl, ff, true);
+  } else {
+    raizEscena.renderizar(gl, ff);
   }
 
   billboards.renderizar(gl, ff);
@@ -588,6 +583,7 @@ function run(canvas: HTMLCanvasElement): void {
   const divisionesBola = 32;
   const mallaProyectil = generarEsfera(RADIO_PROYECTIL, divisionesBola, divisionesBola);
   const datosBola: number[] = [];
+  const datosMetal: number[] = [];
 
   for (let lat = 0; lat <= divisionesBola; lat++) {
     for (let lon = 0; lon <= divisionesBola; lon++) {
@@ -603,6 +599,11 @@ function run(canvas: HTMLCanvasElement): void {
       const v = 1 - (1085 - 765 * y) / 2550;
 
       datosBola.push(...mallaProyectil.vertices.slice(i, i + 6), u, v);
+      
+      datosMetal.push(
+        ...mallaProyectil.vertices.slice(i, i + 6),
+        lon / divisionesBola, lat / divisionesBola
+      );
     }
   }
 
@@ -626,6 +627,16 @@ function run(canvas: HTMLCanvasElement): void {
 
   createIndexBuffer(gl, mallaProyectil.indices);
   gl.bindVertexArray(null);
+  
+  const geometriaMetal = crearGeometria(
+    gl, datosMetal, Array.from(mallaProyectil.indices)
+  );
+
+  const texturaMetal = cargarTexturaDesdeURL(gl, '/texturas/proyectil.jpg', {
+    ancho: 1,
+    alto: 1,
+    pixeles: new Uint8Array([160, 160, 160, 255])
+  }, 'linear');
 
   // Cargamos la cara del proyectil
   const texturaProyectil = cargarTexturaDesdeURL(gl, '/texturas/cara_proyectil.jpg', {
@@ -652,6 +663,7 @@ function run(canvas: HTMLCanvasElement): void {
   };
   const escena = crearEscena(geometriaCubo, geometriaCañon, geometriaProyectil, geometriaObjetivo);
   const actualizarAspecto = prepararAspectoTanque(gl, escena.tanque);
+  crearRuedas(gl, escena.tanque);
   const manos = crearManos(gl);
   escena.tanque.nodoBase.agregarHijo(manos);
   const bombona = new Bombona(gl);
@@ -803,6 +815,7 @@ for (let i = 0; i < 2; i++) {
   const proyeccionPerspectiva = setupScene(ff);
   setupInput();
   const vitrina = new Vitrina(gl);
+  const estudio = new Estudio(gl, geometriaCubo, hombresObjetivos[0].hombre);
   const lluvia = new Lluvia(gl, vitrina.aspersores);
   const sol = new Sol(gl);
   // Conservamos los colores que ya tenia el cielo
@@ -884,8 +897,9 @@ for (let i = 0; i < 2; i++) {
 
     update(tiempo, escena, hud);
 
-    bola.textura = cenital ? null : texturaProyectil;
-    bola.establecerColor(cenital ? COLOR_PROYECTIL : [1, 1, 1, 1]);
+    bola.geometria = cenital ? geometriaMetal : geometriaProyectil;
+    bola.textura = cenital ? texturaMetal : texturaProyectil;
+    bola.establecerColor([1, 1, 1, 1]);
 
     if (estabaCargada || proyectil.estado === 'disponible') {
       const tanque = escena.tanque;
@@ -910,7 +924,7 @@ for (let i = 0; i < 2; i++) {
 
     render(
       gl, ff, escena.raizEscena, hud, proyeccionPerspectiva,
-      vitrina, sol, skybox, cieloNegro, billboards, humo, lluvia
+      vitrina, estudio, sol, skybox, cieloNegro, billboards, humo, lluvia
     );
     requestAnimationFrame(frame);
   }

@@ -18,6 +18,16 @@ const uvLimpia = [
   [1000, 485]
 ];
 
+// Movemos las UV a otra parte de la misma textura
+function moverUV(malla: Malla, dx: number, dy: number, caras?: number[]) {
+  for (let i = 0; i < malla.vertices.length; i += 8) {
+    if (caras && !caras.includes(Math.floor(i / 32))) continue;
+
+    malla.vertices[i + 6] += dx / 1400;
+    malla.vertices[i + 7] -= dy / 1082;
+  }
+}
+
 // Armamos cada cara con 2 triangulos
 function agregarCara(malla: Malla, puntos: vec3[], coords: number[][]) {
   const inicio = malla.vertices.length / 8;
@@ -42,7 +52,7 @@ function agregarCara(malla: Malla, puntos: vec3[], coords: number[][]) {
   );
 }
 
-function crearGeometria(gl: WebGL2RenderingContext, malla: Malla): GeometriaNodo {
+export function crearGeometria(gl: WebGL2RenderingContext, malla: Malla): GeometriaNodo {
   const vao = gl.createVertexArray()!;
   gl.bindVertexArray(vao);
 
@@ -92,6 +102,13 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
     nodo: NodoEscena;
     conDibujos: GeometriaNodo;
     sinDibujos: GeometriaNodo;
+    conManchas?: GeometriaNodo;
+  }[] = [];
+
+  const carasConManchas: {
+    nodo: NodoEscena;
+    original: GeometriaNodo;
+    conManchas: GeometriaNodo;
   }[] = [];
 
   // Ocultamos las piezas que teniamos antes
@@ -199,6 +216,37 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
     otrasCaras.establecerColor([1, 1, 1, 1]);
     padre.agregarHijo(otrasCaras);
     carasRestantes.push(otrasCaras);
+
+    if (nombre !== 'torreta') {
+      const restoReal: Malla = {
+        vertices: resto.vertices.slice(),
+        indices: resto.indices
+      };
+
+      if (nombre === 'baseInferior') {
+        const ladosReal: Malla = {
+          vertices: limpio.vertices.slice(),
+          indices: limpio.indices
+        };
+
+        // Manchamos los lados de abajo y la parte de atras
+        moverUV(ladosReal, -510, -355, [2, 3]);
+        piezas[piezas.length - 1].conManchas = crearGeometria(gl, ladosReal);
+
+        moverUV(restoReal, -510, -355, [3, 7]);
+
+        // Manchamos la parte donde estan las estacas
+        moverUV(restoReal, -510, -215, [2 * (puntos.length - 1) + 1]);
+      } else {
+        moverUV(restoReal, -510, -355, [1]);
+      }
+
+      carasConManchas.push({
+        nodo: otrasCaras,
+        original: otrasCaras.geometria!,
+        conManchas: crearGeometria(gl, restoReal)
+      });
+    }
   }
 
   // Armamos la parte de abajo
@@ -254,12 +302,20 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
     );
   }
 
+  const cañonReal: Malla = {
+    vertices: cañonLimpio.vertices.slice(),
+    indices: cañonLimpio.indices
+  };
+
+  moverUV(cañonReal, 190, -355);
+
   tanque.mallaCañon.establecerColor([1, 1, 1, 1]);
 
   piezas.push({
     nodo: tanque.mallaCañon,
     conDibujos: crearGeometria(gl, cañon),
-    sinDibujos: crearGeometria(gl, cañonLimpio)
+    sinDibujos: crearGeometria(gl, cañonLimpio),
+    conManchas: crearGeometria(gl, cañonReal)
   });
 
   // Armamos los ojos del tanque
@@ -410,13 +466,16 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
   
   const real = crearTanqueReal(gl, tanque);
 
-  const baseFrente = tanque.nodoBase.hijos.find(
-    n => n.nombre === 'baseInferiorResto'
-  )!;
-
   const frenteReal = texturaPintada(
     gl, '/texturas/tanque_frente.png',
-    '/texturas/spray_blanco.png', pintarBoca
+    '/texturas/spray_blanco.png',
+    (ctx, base, spray, sangre) => {
+      pintarBoca(ctx, base, spray);
+
+      if (sangre) {
+        pintarManchasTanque(ctx, base, sangre);
+      }
+    }, '/texturas/sangre_caja.png'
   );
 
   // Cambiamos el aspecto segun la camara
@@ -438,10 +497,19 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
     }
 
     real.visible = cenital;
-    baseFrente.textura = cenital ? frenteReal : frente;
+    for (const cara of carasConManchas) {
+      cara.nodo.geometria = cenital ? cara.conManchas : cara.original;
+      cara.nodo.textura = cenital ? frenteReal : frente;
+    }
     ojos.visible = dibujos;
 
     for (const pieza of piezas) {
+      if (cenital && pieza.conManchas) {
+        pieza.nodo.geometria = pieza.conManchas;
+        pieza.nodo.textura = frenteReal;
+        continue;
+      }
+
       if (dibujos) {
         pieza.nodo.geometria = pieza.conDibujos;
         pieza.nodo.textura = lado;
@@ -456,6 +524,51 @@ export function prepararAspectoTanque(gl: WebGL2RenderingContext, tanque: Tanque
     }
   };
 }
+
+// Copiamos el camuflaje en las zonas libres de la textura para poner las manchas
+function pintarManchasTanque(
+  ctx: OffscreenCanvasRenderingContext2D,
+  base: HTMLImageElement,
+  sangre: HTMLImageElement
+) {
+  const sx = base.width / 1400;
+  const sy = base.height / 1082;
+
+  ctx.save();
+  ctx.scale(sx, sy);
+
+  for (const [x, y] of [[10, 10], [10, 150], [710, 10]]) {
+    ctx.drawImage(
+      base, 519 * sx, 364 * sy, 482 * sx, 122 * sy,
+      x - 1, y - 1, 482, 122
+    );
+  }
+
+  ctx.globalAlpha = 0.85;
+
+  // Lados y parte trasera
+  ctx.drawImage(sangre, 58, 22, 145, 90);
+  ctx.drawImage(sangre, 310, 53, 112, 65);
+
+  // Alrededor de las estacas y en la parte de atras de la base
+  ctx.drawImage(sangre, 122, 234, 93, 35);
+  ctx.drawImage(sangre, 282, 234, 93, 35);
+  ctx.drawImage(sangre, 11, 187, 87, 55);
+  ctx.drawImage(sangre, 402, 187, 87, 55);
+  ctx.drawImage(sangre, 278, 151, 118, 34);
+
+  // Tubo del cañon
+  ctx.drawImage(sangre, 820, 13, 110, 103);
+  ctx.drawImage(sangre, 1045, 45, 88, 84);
+
+  // Parte de adelante, pero sin tapar la boca
+  ctx.drawImage(sangre, 450, 535, 120, 85);
+  ctx.drawImage(sangre, 930, 590, 110, 65);
+  ctx.drawImage(sangre, 620, 300, 100, 40);
+
+  ctx.restore();
+}
+
 // Cargamos las texturas que llevan pintura encima
 function texturaPintada(
   gl: WebGL2RenderingContext,

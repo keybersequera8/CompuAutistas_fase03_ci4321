@@ -212,7 +212,8 @@ export class Bombona extends NodoEscena {
     this.marca.agregarHijo(boca);
 
     // Ubicamos la bombona en el escenario
-    this.establecerPosicion(3.5, 0, -4);
+    this.establecerPosicion(3.5, 0, 6.5);
+    this.establecerRotacion(0, Math.PI, 0);
   }
 
   renderizar(gl: WebGL2RenderingContext, ff: FixedFunction): void {
